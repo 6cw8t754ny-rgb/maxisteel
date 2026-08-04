@@ -1,0 +1,194 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useState } from "react";
+
+import type { Lokasi } from "@/lib/database.types";
+import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+
+type Props = { kontraktorId: string; kontraktorNama: string };
+
+const empty = { alamat: "" };
+
+export function LokasiManager({ kontraktorId, kontraktorNama }: Props) {
+  const supabase = useMemo(() => createSupabaseBrowserClient(), []);
+  const [rows, setRows] = useState<Lokasi[]>([]);
+  const [form, setForm] = useState(empty);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    const { data, error: err } = await supabase
+      .from("lokasi")
+      .select("*")
+      .eq("kontraktor_id", kontraktorId)
+      .order("created_at", { ascending: false });
+
+    if (err) {
+      setError(err.message);
+      return;
+    }
+    setError(null);
+    setRows(data ?? []);
+  }, [supabase, kontraktorId]);
+
+  useEffect(() => {
+    load().finally(() => setLoading(false));
+    const channel = supabase
+      .channel(`lokasi-${kontraktorId}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "lokasi" }, load)
+      .subscribe();
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [supabase, kontraktorId, load]);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    const alamat = form.alamat.trim();
+    if (!alamat) return;
+
+    const nama = `${kontraktorNama} — Proyek ${rows.length + (editingId ? 0 : 1)}`;
+    const payload = { alamat, kontraktor_id: kontraktorId };
+
+    const result = editingId
+      ? await supabase.from("lokasi").update({ alamat }).eq("id", editingId)
+      : await supabase.from("lokasi").insert({ ...payload, nama });
+
+    if (result.error) {
+      setSuccess(null);
+      setError(result.error.message);
+      return;
+    }
+
+    setError(null);
+    setSuccess(editingId ? "Alamat proyek diperbarui." : "Alamat proyek ditambahkan.");
+    setForm(empty);
+    setEditingId(null);
+    await load();
+  }
+
+  async function remove(row: Lokasi) {
+    if (!confirm("Hapus alamat proyek ini?")) return;
+    const { error: err } = await supabase.from("lokasi").delete().eq("id", row.id);
+    if (err) setError(err.message);
+    else await load();
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="rounded-2xl border border-slate-200 bg-slate-50 px-5 py-4">
+        <p className="text-sm text-slate-500">Kontraktor</p>
+        <p className="text-xl font-semibold text-slate-900">{kontraktorNama}</p>
+        <p className="mt-1 text-sm text-slate-600">
+          Satu nama kontraktor dapat memiliki beberapa alamat proyek.
+        </p>
+      </div>
+
+      <div className="grid gap-6 xl:grid-cols-[340px_1fr]">
+        <section className="rounded-2xl border bg-white p-6 shadow-sm">
+          <h2 className="font-semibold">
+            {editingId ? "Edit Alamat Proyek" : "Tambah Alamat Proyek"}
+          </h2>
+          <form className="mt-4 space-y-3" onSubmit={submit}>
+            {error ? (
+              <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
+                {error}
+              </p>
+            ) : null}
+            {success ? (
+              <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-700">
+                {success}
+              </p>
+            ) : null}
+            <label className="block text-sm font-medium">
+              Alamat Proyek
+              <textarea
+                rows={3}
+                className="mt-1 w-full rounded-xl border px-3 py-2 text-sm"
+                value={form.alamat}
+                placeholder="Jl. Industri No. 12, Jakarta Selatan"
+                onChange={(e) => setForm({ alamat: e.target.value })}
+              />
+            </label>
+            <div className="flex gap-2">
+              <button type="submit" className="rounded-xl bg-slate-900 px-4 py-2 text-sm text-white">
+                {editingId ? "Simpan" : "Tambah Alamat"}
+              </button>
+              {editingId ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingId(null);
+                    setForm(empty);
+                  }}
+                  className="rounded-xl border px-4 py-2 text-sm"
+                >
+                  Batal
+                </button>
+              ) : null}
+            </div>
+          </form>
+        </section>
+
+        <section className="rounded-2xl border bg-white shadow-sm">
+          <div className="border-b px-6 py-4">
+            <h2 className="font-semibold">Alamat Proyek ({rows.length})</h2>
+          </div>
+          <div className="p-6">
+            {loading ? (
+              <p className="text-sm text-slate-500">Memuat...</p>
+            ) : rows.length === 0 ? (
+              <p className="text-sm text-slate-500">
+                Belum ada alamat proyek. Tambahkan alamat pertama di form sebelah kiri.
+              </p>
+            ) : (
+              <ul className="space-y-3">
+                {rows.map((row, index) => (
+                  <li
+                    key={row.id}
+                    className="flex flex-wrap items-start justify-between gap-3 rounded-xl border p-4"
+                  >
+                    <div>
+                      <p className="text-xs font-medium uppercase tracking-wide text-slate-400">
+                        Proyek {index + 1}
+                      </p>
+                      <p className="mt-1 font-medium text-slate-900">{row.alamat}</p>
+                    </div>
+                    <div className="flex gap-2">
+                      <Link
+                        href={`/proyek/${row.id}`}
+                        className="rounded-lg border px-3 py-1 text-xs font-medium"
+                      >
+                        List Pekerjaan
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingId(row.id);
+                          setForm({ alamat: row.alamat });
+                        }}
+                        className="rounded-lg border px-3 py-1 text-xs"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => remove(row)}
+                        className="rounded-lg border border-rose-200 px-3 py-1 text-xs text-rose-700"
+                      >
+                        Hapus
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}
