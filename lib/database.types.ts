@@ -90,6 +90,8 @@ export type Database = {
           tipe: Database["public"]["Enums"]["tipe_pekerjaan"];
           tahap_saat_ini: Database["public"]["Enums"]["tahap_pekerjaan"];
           ketersediaan_bahan: Database["public"]["Enums"]["ketersediaan_bahan"];
+          opsi_downpayment: Database["public"]["Enums"]["opsi_downpayment"];
+          pelunasan_pembayaran: Database["public"]["Enums"]["pelunasan_pembayaran"];
           persentase_total: number;
           created_at: string;
           updated_at: string;
@@ -100,12 +102,16 @@ export type Database = {
           nama: string;
           tipe: Database["public"]["Enums"]["tipe_pekerjaan"];
           ketersediaan_bahan?: Database["public"]["Enums"]["ketersediaan_bahan"];
+          opsi_downpayment?: Database["public"]["Enums"]["opsi_downpayment"];
+          pelunasan_pembayaran?: Database["public"]["Enums"]["pelunasan_pembayaran"];
         };
         Update: {
           nama?: string;
           tipe?: Database["public"]["Enums"]["tipe_pekerjaan"];
           tahap_saat_ini?: Database["public"]["Enums"]["tahap_pekerjaan"];
           ketersediaan_bahan?: Database["public"]["Enums"]["ketersediaan_bahan"];
+          opsi_downpayment?: Database["public"]["Enums"]["opsi_downpayment"];
+          pelunasan_pembayaran?: Database["public"]["Enums"]["pelunasan_pembayaran"];
         };
         Relationships: [];
       };
@@ -297,6 +303,8 @@ export type Database = {
       status_tahap: "menunggu" | "proses" | "lengkap";
       status_pembayaran: "pending" | "lunas";
       ketersediaan_bahan: "belum" | "sudah";
+      opsi_downpayment: "ada" | "tidak";
+      pelunasan_pembayaran: "belum" | "sudah";
     };
     CompositeTypes: Record<string, never>;
   };

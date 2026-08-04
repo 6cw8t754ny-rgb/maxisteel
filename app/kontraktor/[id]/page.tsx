@@ -23,7 +23,7 @@ export default async function KontraktorDetailPage({ params }: Props) {
       title={`Alamat Proyek — ${kontraktor.nama}`}
       description="Tambahkan beberapa alamat proyek untuk kontraktor ini."
     >
-      <Link href="/kontraktor" className="mb-6 inline-block text-sm text-slate-600 hover:underline">
+      <Link href="/kontraktor" className="mb-6 inline-block text-sm text-black hover:underline">
         ← Kembali ke daftar kontraktor
       </Link>
       <LokasiManager kontraktorId={kontraktor.id} kontraktorNama={kontraktor.nama} />

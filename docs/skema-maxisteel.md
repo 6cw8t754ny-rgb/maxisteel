@@ -36,25 +36,30 @@ Setiap tahap memiliki field `persentase`. Status tahap otomatis:
 - `persentase` = otomatis dari `jumlah / jumlah_target`
 - Status `lunas` otomatis saat persentase = 100%
 
-### Bobot persentase total pekerjaan
+### Bobot persentase total pekerjaan (per item di List Pekerjaan)
 
 **Tipe Jasa**
 
-| Tahap | Bobot |
-|-------|-------|
-| Downpayment | 20% |
-| Pengerjaan | 60% |
-| Pembayaran | 20% |
+| Step / Opsi | Bobot |
+|-------------|-------|
+| Pengerjaan Jasa | 80% |
 
 **Tipe Jasa + Bahan**
 
-| Tahap | Bobot |
-|-------|-------|
-| Downpayment | 10% |
-| Gambar Kerja | 15% |
-| Perakitan | 25% |
-| Pemasangan | 30% |
-| Finishing | 20% |
+| Step / Opsi | Bobot |
+|-------------|-------|
+| Ketersediaan Bahan (Belum / Sudah) | 11% |
+| Gambar Kerja | 13% |
+| Perakitan | 24% |
+| Pemasangan | 24% |
+| Finishing | 16% |
+
+Downpayment (Ada / Tidak) **tidak** mempengaruhi persentase, **tidak** dikunci, dan bisa diubah kapan saja.
+
+**Pelunasan Pembayaran:** default Belum. Opsi **Sudah** dapat diklik kapan saja, tidak dapat diubah setelah Sudah, dan langsung men-set progress ke **100%**.
+
+Status tahap: Menunggu = 0%, Proses = 50% bobot, Selesai = 100% bobot.
+Ketersediaan bahan: Belum = 0%, Sudah = 100% bobot (permanen).
 
 `pekerjaan.persentase_total` dihitung otomatis dari bobot di atas.
 

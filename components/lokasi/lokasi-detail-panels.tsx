@@ -74,6 +74,7 @@ export function LokasiDetailPanels({ lokasiId }: Props) {
       downpayment_id: pkForm.downpayment_id,
       nama: pkForm.nama.trim(),
       tipe: pkForm.tipe,
+      pelunasan_pembayaran: "belum",
     });
     if (err) setError(err.message);
     else {
@@ -84,7 +85,7 @@ export function LokasiDetailPanels({ lokasiId }: Props) {
 
   return (
     <div className="space-y-8">
-      {error ? <p className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p> : null}
+      {error ? <p className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-black">{error}</p> : null}
 
       <section className="rounded-2xl border bg-white p-6 shadow-sm">
         <h2 className="text-lg font-semibold">Downpayment</h2>
@@ -93,7 +94,7 @@ export function LokasiDetailPanels({ lokasiId }: Props) {
           <Field label="Target DP (Rp)" value={dpForm.jumlah_target} onChange={(v) => setDpForm({ ...dpForm, jumlah_target: v })} type="number" />
           <Field label="Keterangan" value={dpForm.keterangan} onChange={(v) => setDpForm({ ...dpForm, keterangan: v })} />
           <div className="sm:col-span-3">
-            <button type="submit" className="rounded-xl bg-slate-900 px-4 py-2 text-sm text-white">Tambah Downpayment</button>
+            <button type="submit" className="rounded-xl bg-slate-200 px-4 py-2 text-sm text-black border border-slate-900">Tambah Downpayment</button>
           </div>
         </form>
         <ul className="mt-6 space-y-3">
@@ -130,7 +131,7 @@ export function LokasiDetailPanels({ lokasiId }: Props) {
             </select>
           </label>
           <div className="sm:col-span-2">
-            <button type="submit" className="rounded-xl bg-slate-900 px-4 py-2 text-sm text-white">Buat Pekerjaan</button>
+            <button type="submit" className="rounded-xl bg-slate-200 px-4 py-2 text-sm text-black border border-slate-900">Buat Pekerjaan</button>
           </div>
         </form>
         <ul className="mt-6 space-y-3">
@@ -138,9 +139,9 @@ export function LokasiDetailPanels({ lokasiId }: Props) {
             <li key={pk.id} className="rounded-xl border p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <Link href={`/proyek/${pk.lokasi_id}`} className="font-medium hover:underline">{pk.nama}</Link>
-                <span className="text-sm text-slate-500">{labelTipePekerjaan(pk.tipe)}</span>
+                <span className="text-sm text-black">{labelTipePekerjaan(pk.tipe)}</span>
               </div>
-              <Link href={`/proyek/${pk.lokasi_id}`} className="mt-2 inline-block text-sm text-slate-600 hover:underline">
+              <Link href={`/proyek/${pk.lokasi_id}`} className="mt-2 inline-block text-sm text-black hover:underline">
                 Kelola tahap →
               </Link>
             </li>

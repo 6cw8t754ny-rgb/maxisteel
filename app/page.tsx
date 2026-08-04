@@ -24,12 +24,12 @@ export default async function DashboardPage() {
 
       <section className="rounded-2xl border bg-white p-6 text-black shadow-sm">
         <h2 className="text-lg font-semibold text-black">Mulai dari sini</h2>
-        <p className="mt-2 text-sm text-slate-600">
+        <p className="mt-2 text-sm text-black">
           Tambah kontraktor, kelola alamat proyek, lalu atur status tahap pekerjaan.
         </p>
         <Link
           href="/kontraktor"
-          className="mt-6 inline-flex rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-medium text-white"
+          className="mt-6 inline-flex rounded-xl bg-slate-200 px-4 py-2.5 text-sm font-medium text-black border border-slate-900"
         >
           Kelola Kontraktor →
         </Link>
@@ -41,7 +41,7 @@ export default async function DashboardPage() {
 function StatCard({ label, value }: { label: string; value: string | number }) {
   return (
     <div className="rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-sm">
-      <p className="text-sm text-slate-500">{label}</p>
+      <p className="text-sm text-black">{label}</p>
       <p className="mt-2 text-3xl font-semibold text-black">{value}</p>
     </div>
   );

@@ -4,24 +4,25 @@ export type TipePekerjaan = Database["public"]["Enums"]["tipe_pekerjaan"];
 export type TahapPekerjaan = Database["public"]["Enums"]["tahap_pekerjaan"];
 export type TipePerakitan = Database["public"]["Enums"]["tipe_perakitan"];
 export type StatusTahap = Database["public"]["Enums"]["status_tahap"];
+export type KetersediaanBahan = Database["public"]["Enums"]["ketersediaan_bahan"];
+export type OpsiDownpayment = Database["public"]["Enums"]["opsi_downpayment"];
+export type PelunasanPembayaran = Database["public"]["Enums"]["pelunasan_pembayaran"];
 
 export type BobotTahap = Partial<Record<TahapPekerjaan, number>>;
 
-/** Bobot persentase total untuk tipe Jasa. Total = 100. */
-export const BOBOT_JASA: BobotTahap = {
-  downpayment: 20,
-  pengerjaan: 60,
-  pembayaran: 20,
-};
+/** Bobot persentase total untuk tipe Jasa (downpayment tidak dihitung). Total maks. 80% sebelum pelunasan. */
+export const BOBOT_JASA_ITEM = {
+  pengerjaan: 80,
+} as const;
 
-/** Bobot persentase total untuk tipe Jasa + Bahan. Total = 100. */
-export const BOBOT_JASA_BAHAN: BobotTahap = {
-  downpayment: 10,
-  gambar_kerja: 15,
-  perakitan: 25,
-  pemasangan: 30,
-  finishing: 20,
-};
+/** Bobot persentase total untuk tipe Jasa + Bahan (downpayment tidak dihitung). Total maks. 88% sebelum pelunasan. */
+export const BOBOT_JASA_BAHAN_ITEM = {
+  ketersediaan_bahan: 11,
+  gambar_kerja: 13,
+  perakitan: 24,
+  pemasangan: 24,
+  finishing: 16,
+} as const;
 
 export const TAHAP_JASA: TahapPekerjaan[] = [
   "downpayment",
@@ -79,33 +80,49 @@ export function hitungPersentaseDariJumlah(
   return clampPersentase((jumlah / jumlahTarget) * 100);
 }
 
-type ProgressInput = {
+/** Kontribusi persentase dari status tahap (0 / setengah bobot / penuh bobot). */
+export function kontribusiDariStatus(status: StatusTahap, bobot: number): number {
+  if (status === "menunggu") return 0;
+  if (status === "proses") return bobot * 0.5;
+  return bobot;
+}
+
+/** Kontribusi persentase dari ketersediaan bahan. */
+export function kontribusiDariKetersediaan(value: KetersediaanBahan, bobot: number): number {
+  return value === "sudah" ? bobot : 0;
+}
+
+type ItemProgressInput = {
   tipe: TipePekerjaan;
-  downpayment: number;
-  pengerjaan?: number;
-  pembayaran?: number;
-  gambarKerja?: number;
-  perakitan?: number;
-  pemasangan?: number;
-  finishing?: number;
+  pelunasanPembayaran?: PelunasanPembayaran;
+  ketersediaanBahan?: KetersediaanBahan;
+  pengerjaanJasa?: StatusTahap;
+  gambarKerja?: StatusTahap;
+  perakitan?: StatusTahap;
+  pemasangan?: StatusTahap;
+  finishing?: StatusTahap;
 };
 
-/** Hitung persentase total pekerjaan (mirror logika database). */
-export function hitungPersentaseTotal(input: ProgressInput): number {
+/** Hitung persentase total pekerjaan dari step & opsi yang tampil per item (mirror DB). */
+export function hitungPersentaseItemPekerjaan(input: ItemProgressInput): number {
+  if ((input.pelunasanPembayaran ?? "belum") === "sudah") {
+    return 100;
+  }
+
   if (input.tipe === "jasa") {
-    return clampPersentase(
-      input.downpayment * 0.2 +
-        (input.pengerjaan ?? 0) * 0.6 +
-        (input.pembayaran ?? 0) * 0.2,
-    );
+    const status = input.pengerjaanJasa ?? "menunggu";
+    return clampPersentase(kontribusiDariStatus(status, BOBOT_JASA_ITEM.pengerjaan));
   }
 
   return clampPersentase(
-    input.downpayment * 0.1 +
-      (input.gambarKerja ?? 0) * 0.15 +
-      (input.perakitan ?? 0) * 0.25 +
-      (input.pemasangan ?? 0) * 0.3 +
-      (input.finishing ?? 0) * 0.2,
+    kontribusiDariKetersediaan(
+      input.ketersediaanBahan ?? "belum",
+      BOBOT_JASA_BAHAN_ITEM.ketersediaan_bahan,
+    ) +
+      kontribusiDariStatus(input.gambarKerja ?? "menunggu", BOBOT_JASA_BAHAN_ITEM.gambar_kerja) +
+      kontribusiDariStatus(input.perakitan ?? "menunggu", BOBOT_JASA_BAHAN_ITEM.perakitan) +
+      kontribusiDariStatus(input.pemasangan ?? "menunggu", BOBOT_JASA_BAHAN_ITEM.pemasangan) +
+      kontribusiDariStatus(input.finishing ?? "menunggu", BOBOT_JASA_BAHAN_ITEM.finishing),
   );
 }
 
@@ -151,13 +168,65 @@ export function labelTipePerakitan(tipe: TipePerakitan): string {
   return tipe === "lokasi" ? "Perakitan di Lokasi" : "Perakitan di Workshop";
 }
 
-export type KetersediaanBahan = Database["public"]["Enums"]["ketersediaan_bahan"];
+export type { ItemProgressInput };
+
+export const OPSI_DOWNPAYMENT: { value: OpsiDownpayment; label: string }[] = [
+  { value: "tidak", label: "Tidak" },
+  { value: "ada", label: "Ada" },
+];
+
+export function labelOpsiDownpayment(value: OpsiDownpayment): string {
+  return value === "ada" ? "Ada" : "Tidak";
+}
 
 export const OPSI_KETERSEDIAAN_BAHAN: { value: KetersediaanBahan; label: string }[] = [
   { value: "belum", label: "Belum" },
   { value: "sudah", label: "Sudah" },
 ];
 
+/** Ketersediaan bahan hanya boleh maju: Belum → Sudah. Sudah permanen. */
+export function ketersediaanBolehDipilih(current: KetersediaanBahan, target: KetersediaanBahan): boolean {
+  if (current === "sudah") return false;
+  return target === "sudah";
+}
+
 export function labelKetersediaanBahan(value: KetersediaanBahan): string {
   return value === "sudah" ? "Sudah" : "Belum";
+}
+
+export const OPSI_PELUNASAN_PEMBAYARAN: { value: PelunasanPembayaran; label: string }[] = [
+  { value: "belum", label: "Belum" },
+  { value: "sudah", label: "Sudah" },
+];
+
+/** Pelunasan: Belum → Sudah. Sudah permanen. */
+export function pelunasanBolehDipilih(
+  current: PelunasanPembayaran,
+  target: PelunasanPembayaran,
+): boolean {
+  if (current === "sudah") return false;
+  if (target === "belum") return false;
+  return true;
+}
+
+export function pesanBlokirPelunasan(current: PelunasanPembayaran): string | null {
+  if (current === "sudah") return "Sudah dan tidak dapat diubah.";
+  return null;
+}
+
+export function downpaymentAtauTidak(
+  value: OpsiDownpayment | null | undefined,
+): OpsiDownpayment {
+  return value ?? "tidak";
+}
+
+export function labelPelunasanPembayaran(value: PelunasanPembayaran): string {
+  return value === "sudah" ? "Sudah" : "Belum";
+}
+
+/** Fallback aman jika kolom belum tersedia di DB. */
+export function pelunasanAtauBelum(
+  value: PelunasanPembayaran | null | undefined,
+): PelunasanPembayaran {
+  return value ?? "belum";
 }

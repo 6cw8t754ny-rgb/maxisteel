@@ -97,21 +97,21 @@ export function KontraktorManager() {
         <h2 className="text-lg font-semibold">
           {editingId ? "Edit Nama Kontraktor" : "Tambah Kontraktor"}
         </h2>
-        <p className="mt-1 text-sm text-slate-500">
+        <p className="mt-1 text-sm text-black">
           Cukup isi nama kontraktor. Alamat proyek ditambahkan setelah ini.
         </p>
         <form className="mt-4 space-y-3" onSubmit={submit}>
           {error ? (
-            <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
+            <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-black">
               {error}
             </p>
           ) : null}
           {success ? (
-            <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-700">
+            <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-black">
               {success}
             </p>
           ) : null}
-          <label className="block text-sm font-medium text-slate-700">
+          <label className="block text-sm font-medium text-black">
             Nama Kontraktor
             <input
               className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
@@ -123,7 +123,7 @@ export function KontraktorManager() {
           <div className="flex gap-2 pt-2">
             <button
               type="submit"
-              className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-medium text-white"
+              className="rounded-xl bg-slate-200 px-4 py-2 text-sm font-medium text-black border border-slate-900"
             >
               {editingId ? "Simpan" : "Tambah"}
             </button>
@@ -146,15 +146,15 @@ export function KontraktorManager() {
       <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="border-b px-6 py-4">
           <h2 className="text-lg font-semibold">Daftar Kontraktor</h2>
-          <p className="text-sm text-slate-500">
+          <p className="text-sm text-black">
             Klik nama untuk kelola beberapa alamat proyek di bawah kontraktor tersebut.
           </p>
         </div>
         <div className="p-6">
           {loading ? (
-            <p className="text-sm text-slate-500">Memuat...</p>
+            <p className="text-sm text-black">Memuat...</p>
           ) : rows.length === 0 ? (
-            <p className="text-sm text-slate-500">Belum ada kontraktor.</p>
+            <p className="text-sm text-black">Belum ada kontraktor.</p>
           ) : (
             <ul className="space-y-3">
               {rows.map((row) => (
@@ -165,11 +165,11 @@ export function KontraktorManager() {
                   <div>
                     <Link
                       href={`/kontraktor/${row.id}`}
-                      className="text-lg font-semibold text-slate-900 hover:underline"
+                      className="text-lg font-semibold text-black hover:underline"
                     >
                       {row.nama}
                     </Link>
-                    <p className="mt-1 text-sm text-slate-500">
+                    <p className="mt-1 text-sm text-black">
                       {row.lokasi_count} alamat proyek
                     </p>
                   </div>
@@ -193,7 +193,7 @@ export function KontraktorManager() {
                     <button
                       type="button"
                       onClick={() => remove(row)}
-                      className="rounded-lg border border-rose-200 px-3 py-1.5 text-xs text-rose-700"
+                      className="rounded-lg border border-rose-200 px-3 py-1.5 text-xs text-black"
                     >
                       Hapus
                     </button>

@@ -1,5 +1,11 @@
 "use client";
 
+import {
+  optionButtonActiveClasses,
+  optionButtonDisabledInactiveClasses,
+  optionButtonInactiveClasses,
+  optionButtonLockedClasses,
+} from "@/lib/option-button-styles";
 import { statusBolehDipilih } from "@/lib/pekerjaan-stages";
 import { OPSI_STATUS_TAHAP, type StatusTahap } from "@/lib/workflow";
 
@@ -29,11 +35,11 @@ export function StageStatusPicker({ value, onChange, compact = false, disabled =
             } ${
               optionDisabled
                 ? active
-                  ? "cursor-not-allowed border-slate-400 bg-slate-400 text-white"
-                  : "cursor-not-allowed border-slate-100 bg-slate-50 text-slate-400"
+                  ? optionButtonLockedClasses(opsi.value)
+                  : optionButtonDisabledInactiveClasses
                 : active
-                  ? "border-slate-900 bg-slate-900 text-white"
-                  : "border-slate-200 bg-white text-black hover:bg-slate-50"
+                  ? optionButtonActiveClasses(opsi.value)
+                  : optionButtonInactiveClasses
             }`}
           >
             {opsi.label}

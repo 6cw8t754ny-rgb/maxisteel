@@ -80,9 +80,9 @@ export function LokasiManager({ kontraktorId, kontraktorNama }: Props) {
   return (
     <div className="space-y-6">
       <div className="rounded-2xl border border-slate-200 bg-slate-50 px-5 py-4">
-        <p className="text-sm text-slate-500">Kontraktor</p>
-        <p className="text-xl font-semibold text-slate-900">{kontraktorNama}</p>
-        <p className="mt-1 text-sm text-slate-600">
+        <p className="text-sm text-black">Kontraktor</p>
+        <p className="text-xl font-semibold text-black">{kontraktorNama}</p>
+        <p className="mt-1 text-sm text-black">
           Satu nama kontraktor dapat memiliki beberapa alamat proyek.
         </p>
       </div>
@@ -94,12 +94,12 @@ export function LokasiManager({ kontraktorId, kontraktorNama }: Props) {
           </h2>
           <form className="mt-4 space-y-3" onSubmit={submit}>
             {error ? (
-              <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
+              <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-black">
                 {error}
               </p>
             ) : null}
             {success ? (
-              <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-700">
+              <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-black">
                 {success}
               </p>
             ) : null}
@@ -114,7 +114,7 @@ export function LokasiManager({ kontraktorId, kontraktorNama }: Props) {
               />
             </label>
             <div className="flex gap-2">
-              <button type="submit" className="rounded-xl bg-slate-900 px-4 py-2 text-sm text-white">
+              <button type="submit" className="rounded-xl bg-slate-200 px-4 py-2 text-sm text-black border border-slate-900">
                 {editingId ? "Simpan" : "Tambah Alamat"}
               </button>
               {editingId ? (
@@ -139,9 +139,9 @@ export function LokasiManager({ kontraktorId, kontraktorNama }: Props) {
           </div>
           <div className="p-6">
             {loading ? (
-              <p className="text-sm text-slate-500">Memuat...</p>
+              <p className="text-sm text-black">Memuat...</p>
             ) : rows.length === 0 ? (
-              <p className="text-sm text-slate-500">
+              <p className="text-sm text-black">
                 Belum ada alamat proyek. Tambahkan alamat pertama di form sebelah kiri.
               </p>
             ) : (
@@ -152,10 +152,10 @@ export function LokasiManager({ kontraktorId, kontraktorNama }: Props) {
                     className="flex flex-wrap items-start justify-between gap-3 rounded-xl border p-4"
                   >
                     <div>
-                      <p className="text-xs font-medium uppercase tracking-wide text-slate-400">
+                      <p className="text-xs font-medium uppercase tracking-wide text-black">
                         Proyek {index + 1}
                       </p>
-                      <p className="mt-1 font-medium text-slate-900">{row.alamat}</p>
+                      <p className="mt-1 font-medium text-black">{row.alamat}</p>
                     </div>
                     <div className="flex gap-2">
                       <Link
@@ -177,7 +177,7 @@ export function LokasiManager({ kontraktorId, kontraktorNama }: Props) {
                       <button
                         type="button"
                         onClick={() => remove(row)}
-                        className="rounded-lg border border-rose-200 px-3 py-1 text-xs text-rose-700"
+                        className="rounded-lg border border-rose-200 px-3 py-1 text-xs text-black"
                       >
                         Hapus
                       </button>
