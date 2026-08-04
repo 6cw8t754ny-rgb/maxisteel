@@ -9,6 +9,7 @@ import { PelunasanPembayaranPicker } from "@/components/pekerjaan/pelunasan-pemb
 import { StageStatusPicker } from "@/components/pekerjaan/stage-status-picker";
 import { ProgressBar } from "@/components/ui/progress-bar";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { useProtectedAction } from "@/hooks/use-protected-action";
 import type { Pekerjaan } from "@/lib/database.types";
 import {
   loadStagesForPekerjaan,
@@ -52,6 +53,7 @@ export function PekerjaanListManager({
   kontraktorId,
 }: Props) {
   const supabase = useMemo(() => createSupabaseBrowserClient(), []);
+  const runProtected = useProtectedAction();
   const [pekerjaan, setPekerjaan] = useState<Pekerjaan[]>([]);
   const [stagesByPekerjaan, setStagesByPekerjaan] = useState<Record<string, PekerjaanStages>>({});
   const [form, setForm] = useState(emptyForm);
@@ -418,7 +420,9 @@ export function PekerjaanListManager({
                           <DownpaymentPicker
                             compact
                             value={opsiDownpayment}
-                            onChange={(value) => updateOpsiDownpayment(item, value)}
+                            onChange={(value) =>
+                              runProtected(() => updateOpsiDownpayment(item, value))
+                            }
                           />
                         </div>
 
@@ -433,7 +437,9 @@ export function PekerjaanListManager({
                             <KetersediaanBahanPicker
                               compact
                               value={item.ketersediaan_bahan}
-                              onChange={(value) => updateKetersediaanBahan(item, value)}
+                              onChange={(value) =>
+                                runProtected(() => updateKetersediaanBahan(item, value))
+                              }
                             />
                           </div>
                         ) : null}
@@ -443,12 +449,14 @@ export function PekerjaanListManager({
                             label="Pengerjaan Jasa"
                             status={stages.pengerjaanJasa.status}
                             onChange={(status) =>
-                              updateStageStatusForItem(
-                                item,
-                                "pengerjaanJasa",
-                                "pengerjaan_jasa",
-                                stages.pengerjaanJasa!.id,
-                                status,
+                              runProtected(() =>
+                                updateStageStatusForItem(
+                                  item,
+                                  "pengerjaanJasa",
+                                  "pengerjaan_jasa",
+                                  stages.pengerjaanJasa!.id,
+                                  status,
+                                ),
                               )
                             }
                           />
@@ -478,7 +486,9 @@ export function PekerjaanListManager({
                                   disabled={!bolehDiubah}
                                   hint={pesanBlokir}
                                   onChange={(status) =>
-                                    updateStageStatusForItem(item, key, table, stage.id, status)
+                                    runProtected(() =>
+                                      updateStageStatusForItem(item, key, table, stage.id, status),
+                                    )
                                   }
                                 />
                               );
@@ -495,7 +505,9 @@ export function PekerjaanListManager({
                           <PelunasanPembayaranPicker
                             compact
                             value={pelunasan}
-                            onChange={(value) => updatePelunasanPembayaran(item, value)}
+                            onChange={(value) =>
+                              runProtected(() => updatePelunasanPembayaran(item, value))
+                            }
                           />
                         </div>
                       </div>

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import type { Kontraktor } from "@/lib/database.types";
+import { useProtectedAction } from "@/hooks/use-protected-action";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 type KontraktorRow = Kontraktor & { lokasi_count: number };
@@ -12,6 +13,7 @@ const empty = { nama: "" };
 
 export function KontraktorManager() {
   const supabase = useMemo(() => createSupabaseBrowserClient(), []);
+  const runProtected = useProtectedAction();
   const [rows, setRows] = useState<KontraktorRow[]>([]);
   const [form, setForm] = useState(empty);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -62,33 +64,44 @@ export function KontraktorManager() {
     const nama = form.nama.trim();
     if (!nama) return;
 
-    const result = editingId
-      ? await supabase.from("kontraktor").update({ nama }).eq("id", editingId)
-      : await supabase.from("kontraktor").insert({ nama });
+    const save = async () => {
+      const result = editingId
+        ? await supabase.from("kontraktor").update({ nama }).eq("id", editingId)
+        : await supabase.from("kontraktor").insert({ nama });
 
-    if (result.error) {
-      setSuccess(null);
-      setError(result.error.message);
+      if (result.error) {
+        setSuccess(null);
+        setError(result.error.message);
+        return;
+      }
+
+      setError(null);
+      setSuccess(
+        editingId ? "Nama kontraktor diperbarui." : "Kontraktor baru ditambahkan.",
+      );
+      setForm(empty);
+      setEditingId(null);
+      await load();
+    };
+
+    if (editingId) {
+      runProtected(save);
       return;
     }
 
-    setError(null);
-    setSuccess(
-      editingId ? "Nama kontraktor diperbarui." : "Kontraktor baru ditambahkan.",
-    );
-    setForm(empty);
-    setEditingId(null);
-    await load();
+    await save();
   }
 
-  async function remove(row: KontraktorRow) {
-    if (!confirm(`Hapus kontraktor "${row.nama}" beserta semua lokasi proyeknya?`)) return;
-    const { error: err } = await supabase.from("kontraktor").delete().eq("id", row.id);
-    if (err) setError(err.message);
-    if (editingId === row.id) {
-      setEditingId(null);
-      setForm(empty);
-    }
+  function remove(row: KontraktorRow) {
+    runProtected(async () => {
+      if (!confirm(`Hapus kontraktor "${row.nama}" beserta semua lokasi proyeknya?`)) return;
+      const { error: err } = await supabase.from("kontraktor").delete().eq("id", row.id);
+      if (err) setError(err.message);
+      if (editingId === row.id) {
+        setEditingId(null);
+        setForm(empty);
+      }
+    });
   }
 
   return (
@@ -182,10 +195,12 @@ export function KontraktorManager() {
                     </Link>
                     <button
                       type="button"
-                      onClick={() => {
-                        setEditingId(row.id);
-                        setForm({ nama: row.nama });
-                      }}
+                      onClick={() =>
+                        runProtected(() => {
+                          setEditingId(row.id);
+                          setForm({ nama: row.nama });
+                        })
+                      }
                       className="rounded-lg border px-3 py-1.5 text-xs"
                     >
                       Edit

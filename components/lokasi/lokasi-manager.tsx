@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import type { Lokasi } from "@/lib/database.types";
+import { useProtectedAction } from "@/hooks/use-protected-action";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 type Props = { kontraktorId: string; kontraktorNama: string };
@@ -12,6 +13,7 @@ const empty = { alamat: "" };
 
 export function LokasiManager({ kontraktorId, kontraktorNama }: Props) {
   const supabase = useMemo(() => createSupabaseBrowserClient(), []);
+  const runProtected = useProtectedAction();
   const [rows, setRows] = useState<Lokasi[]>([]);
   const [form, setForm] = useState(empty);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -50,31 +52,42 @@ export function LokasiManager({ kontraktorId, kontraktorNama }: Props) {
     const alamat = form.alamat.trim();
     if (!alamat) return;
 
-    const nama = `${kontraktorNama} — Proyek ${rows.length + (editingId ? 0 : 1)}`;
-    const payload = { alamat, kontraktor_id: kontraktorId };
+    const save = async () => {
+      const nama = `${kontraktorNama} — Proyek ${rows.length + (editingId ? 0 : 1)}`;
+      const payload = { alamat, kontraktor_id: kontraktorId };
 
-    const result = editingId
-      ? await supabase.from("lokasi").update({ alamat }).eq("id", editingId)
-      : await supabase.from("lokasi").insert({ ...payload, nama });
+      const result = editingId
+        ? await supabase.from("lokasi").update({ alamat }).eq("id", editingId)
+        : await supabase.from("lokasi").insert({ ...payload, nama });
 
-    if (result.error) {
-      setSuccess(null);
-      setError(result.error.message);
+      if (result.error) {
+        setSuccess(null);
+        setError(result.error.message);
+        return;
+      }
+
+      setError(null);
+      setSuccess(editingId ? "Alamat proyek diperbarui." : "Alamat proyek ditambahkan.");
+      setForm(empty);
+      setEditingId(null);
+      await load();
+    };
+
+    if (editingId) {
+      runProtected(save);
       return;
     }
 
-    setError(null);
-    setSuccess(editingId ? "Alamat proyek diperbarui." : "Alamat proyek ditambahkan.");
-    setForm(empty);
-    setEditingId(null);
-    await load();
+    await save();
   }
 
-  async function remove(row: Lokasi) {
-    if (!confirm("Hapus alamat proyek ini?")) return;
-    const { error: err } = await supabase.from("lokasi").delete().eq("id", row.id);
-    if (err) setError(err.message);
-    else await load();
+  function remove(row: Lokasi) {
+    runProtected(async () => {
+      if (!confirm("Hapus alamat proyek ini?")) return;
+      const { error: err } = await supabase.from("lokasi").delete().eq("id", row.id);
+      if (err) setError(err.message);
+      else await load();
+    });
   }
 
   return (
@@ -166,10 +179,12 @@ export function LokasiManager({ kontraktorId, kontraktorNama }: Props) {
                       </Link>
                       <button
                         type="button"
-                        onClick={() => {
-                          setEditingId(row.id);
-                          setForm({ alamat: row.alamat });
-                        }}
+                        onClick={() =>
+                          runProtected(() => {
+                            setEditingId(row.id);
+                            setForm({ alamat: row.alamat });
+                          })
+                        }
                         className="rounded-lg border px-3 py-1 text-xs"
                       >
                         Edit

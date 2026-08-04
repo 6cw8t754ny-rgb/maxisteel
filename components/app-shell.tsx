@@ -1,5 +1,7 @@
 import Link from "next/link";
 
+import { EditAuthBanner } from "@/components/edit-auth/edit-auth-banner";
+
 const navItems = [
   { href: "/", label: "Dashboard" },
   { href: "/kontraktor", label: "Kontraktor" },
@@ -35,6 +37,7 @@ export function AppShell({ title, description, children }: AppShellProps) {
                 </Link>
               ))}
             </nav>
+            <EditAuthBanner />
           </div>
         </div>
       </header>
