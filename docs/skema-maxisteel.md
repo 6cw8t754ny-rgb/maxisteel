@@ -38,28 +38,36 @@ Setiap tahap memiliki field `persentase`. Status tahap otomatis:
 
 ### Bobot persentase total pekerjaan (per item di List Pekerjaan)
 
+Progress dihitung dari **Ketersediaan Bahan / Pengerjaan sampai Pelunasan** (total 100%). Downpayment tidak dihitung.
+
 **Tipe Jasa**
 
 | Step / Opsi | Bobot |
 |-------------|-------|
-| Pengerjaan Jasa | 80% |
+| Pengerjaan Jasa | 70% |
+| Invoice (Belum / Sudah) | 15% |
+| Pelunasan Pembayaran (Belum / Sudah) | 15% |
 
 **Tipe Jasa + Bahan**
 
 | Step / Opsi | Bobot |
 |-------------|-------|
-| Ketersediaan Bahan (Belum / Sudah) | 11% |
-| Gambar Kerja | 13% |
-| Perakitan | 24% |
-| Pemasangan | 24% |
-| Finishing | 16% |
+| Ketersediaan Bahan (Belum / Sudah) | 8% |
+| Cat Dasar Bahan (Belum / Sudah) | 8% |
+| Gambar Kerja | 12% |
+| Perakitan | 18% |
+| Pemasangan | 18% |
+| Finishing | 12% |
+| Invoice (Belum / Sudah) | 12% |
+| Pelunasan Pembayaran (Belum / Sudah) | 12% |
 
 Downpayment (Ada / Tidak) **tidak** mempengaruhi persentase, **tidak** dikunci, dan bisa diubah kapan saja.
 
-**Pelunasan Pembayaran:** default Belum. Opsi **Sudah** dapat diklik kapan saja, tidak dapat diubah setelah Sudah, dan langsung men-set progress ke **100%**.
+**Invoice / Pelunasan:** Belum = 0%, Sudah = penuh bobot. Sementara bisa diubah bebas.
 
 Status tahap: Menunggu = 0%, Proses = 50% bobot, Selesai = 100% bobot.
-Ketersediaan bahan: Belum = 0%, Sudah = 100% bobot (permanen).
+Ketersediaan bahan: Belum = 0%, Sudah = 100% bobot.
+Sementara semua opsi dari Ketersediaan Bahan sampai Pelunasan **tidak dikunci** (bisa diubah bebas).
 
 `pekerjaan.persentase_total` dihitung otomatis dari bobot di atas.
 

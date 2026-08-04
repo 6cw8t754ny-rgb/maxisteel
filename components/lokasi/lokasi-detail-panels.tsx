@@ -74,6 +74,7 @@ export function LokasiDetailPanels({ lokasiId }: Props) {
       downpayment_id: pkForm.downpayment_id,
       nama: pkForm.nama.trim(),
       tipe: pkForm.tipe,
+      invoice: "belum",
       pelunasan_pembayaran: "belum",
     });
     if (err) setError(err.message);

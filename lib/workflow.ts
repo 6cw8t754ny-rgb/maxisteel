@@ -6,22 +6,29 @@ export type TipePerakitan = Database["public"]["Enums"]["tipe_perakitan"];
 export type StatusTahap = Database["public"]["Enums"]["status_tahap"];
 export type KetersediaanBahan = Database["public"]["Enums"]["ketersediaan_bahan"];
 export type OpsiDownpayment = Database["public"]["Enums"]["opsi_downpayment"];
+export type OpsiCatDasarBahan = Database["public"]["Enums"]["opsi_cat_dasar_bahan"];
+export type OpsiInvoice = Database["public"]["Enums"]["opsi_invoice"];
 export type PelunasanPembayaran = Database["public"]["Enums"]["pelunasan_pembayaran"];
 
 export type BobotTahap = Partial<Record<TahapPekerjaan, number>>;
 
-/** Bobot persentase total untuk tipe Jasa (downpayment tidak dihitung). Total maks. 80% sebelum pelunasan. */
+/** Bobot persentase total untuk tipe Jasa (downpayment tidak dihitung). Total 100%. */
 export const BOBOT_JASA_ITEM = {
-  pengerjaan: 80,
+  pengerjaan: 70,
+  invoice: 15,
+  pelunasan: 15,
 } as const;
 
-/** Bobot persentase total untuk tipe Jasa + Bahan (downpayment tidak dihitung). Total maks. 88% sebelum pelunasan. */
+/** Bobot persentase total untuk tipe Jasa + Bahan (downpayment tidak dihitung). Total 100%. */
 export const BOBOT_JASA_BAHAN_ITEM = {
-  ketersediaan_bahan: 11,
-  gambar_kerja: 13,
-  perakitan: 24,
-  pemasangan: 24,
-  finishing: 16,
+  ketersediaan_bahan: 8,
+  cat_dasar_bahan: 8,
+  gambar_kerja: 12,
+  perakitan: 18,
+  pemasangan: 18,
+  finishing: 12,
+  invoice: 12,
+  pelunasan: 12,
 } as const;
 
 export const TAHAP_JASA: TahapPekerjaan[] = [
@@ -87,15 +94,30 @@ export function kontribusiDariStatus(status: StatusTahap, bobot: number): number
   return bobot;
 }
 
+/** Kontribusi persentase dari opsi Belum / Sudah. */
+export function kontribusiDariOpsiBelumSudah(
+  value: "belum" | "sudah",
+  bobot: number,
+): number {
+  return value === "sudah" ? bobot : 0;
+}
+
 /** Kontribusi persentase dari ketersediaan bahan. */
 export function kontribusiDariKetersediaan(value: KetersediaanBahan, bobot: number): number {
-  return value === "sudah" ? bobot : 0;
+  return kontribusiDariOpsiBelumSudah(value, bobot);
+}
+
+/** @deprecated gunakan kontribusiDariOpsiBelumSudah */
+export function kontribusiDariInvoice(value: OpsiInvoice, bobot: number): number {
+  return kontribusiDariOpsiBelumSudah(value, bobot);
 }
 
 type ItemProgressInput = {
   tipe: TipePekerjaan;
   pelunasanPembayaran?: PelunasanPembayaran;
+  invoice?: OpsiInvoice;
   ketersediaanBahan?: KetersediaanBahan;
+  catDasarBahan?: OpsiCatDasarBahan;
   pengerjaanJasa?: StatusTahap;
   gambarKerja?: StatusTahap;
   perakitan?: StatusTahap;
@@ -103,26 +125,34 @@ type ItemProgressInput = {
   finishing?: StatusTahap;
 };
 
-/** Hitung persentase total pekerjaan dari step & opsi yang tampil per item (mirror DB). */
+/** Hitung persentase total dari ketersediaan/pengerjaan sampai pelunasan (mirror DB). */
 export function hitungPersentaseItemPekerjaan(input: ItemProgressInput): number {
-  if ((input.pelunasanPembayaran ?? "belum") === "sudah") {
-    return 100;
-  }
+  const invoice = input.invoice ?? "belum";
+  const pelunasan = input.pelunasanPembayaran ?? "belum";
 
   if (input.tipe === "jasa") {
-    const status = input.pengerjaanJasa ?? "menunggu";
-    return clampPersentase(kontribusiDariStatus(status, BOBOT_JASA_ITEM.pengerjaan));
+    return clampPersentase(
+      kontribusiDariStatus(input.pengerjaanJasa ?? "menunggu", BOBOT_JASA_ITEM.pengerjaan) +
+        kontribusiDariOpsiBelumSudah(invoice, BOBOT_JASA_ITEM.invoice) +
+        kontribusiDariOpsiBelumSudah(pelunasan, BOBOT_JASA_ITEM.pelunasan),
+    );
   }
 
   return clampPersentase(
-    kontribusiDariKetersediaan(
+    kontribusiDariOpsiBelumSudah(
       input.ketersediaanBahan ?? "belum",
       BOBOT_JASA_BAHAN_ITEM.ketersediaan_bahan,
     ) +
+      kontribusiDariOpsiBelumSudah(
+        input.catDasarBahan ?? "belum",
+        BOBOT_JASA_BAHAN_ITEM.cat_dasar_bahan,
+      ) +
       kontribusiDariStatus(input.gambarKerja ?? "menunggu", BOBOT_JASA_BAHAN_ITEM.gambar_kerja) +
       kontribusiDariStatus(input.perakitan ?? "menunggu", BOBOT_JASA_BAHAN_ITEM.perakitan) +
       kontribusiDariStatus(input.pemasangan ?? "menunggu", BOBOT_JASA_BAHAN_ITEM.pemasangan) +
-      kontribusiDariStatus(input.finishing ?? "menunggu", BOBOT_JASA_BAHAN_ITEM.finishing),
+      kontribusiDariStatus(input.finishing ?? "menunggu", BOBOT_JASA_BAHAN_ITEM.finishing) +
+      kontribusiDariOpsiBelumSudah(invoice, BOBOT_JASA_BAHAN_ITEM.invoice) +
+      kontribusiDariOpsiBelumSudah(pelunasan, BOBOT_JASA_BAHAN_ITEM.pelunasan),
   );
 }
 
@@ -184,14 +214,48 @@ export const OPSI_KETERSEDIAAN_BAHAN: { value: KetersediaanBahan; label: string 
   { value: "sudah", label: "Sudah" },
 ];
 
-/** Ketersediaan bahan hanya boleh maju: Belum → Sudah. Sudah permanen. */
-export function ketersediaanBolehDipilih(current: KetersediaanBahan, target: KetersediaanBahan): boolean {
-  if (current === "sudah") return false;
-  return target === "sudah";
+/** Sementara tidak dikunci — Belum/Sudah bisa diganti bebas. */
+export function ketersediaanBolehDipilih(_current: KetersediaanBahan, _target: KetersediaanBahan): boolean {
+  return true;
 }
 
 export function labelKetersediaanBahan(value: KetersediaanBahan): string {
   return value === "sudah" ? "Sudah" : "Belum";
+}
+
+export const OPSI_CAT_DASAR_BAHAN: { value: OpsiCatDasarBahan; label: string }[] = [
+  { value: "belum", label: "Belum" },
+  { value: "sudah", label: "Sudah" },
+];
+
+export function catDasarAtauBelum(value: OpsiCatDasarBahan | null | undefined): OpsiCatDasarBahan {
+  return value ?? "belum";
+}
+
+export function labelCatDasarBahan(value: OpsiCatDasarBahan): string {
+  return value === "sudah" ? "Sudah" : "Belum";
+}
+
+export const OPSI_INVOICE: { value: OpsiInvoice; label: string }[] = [
+  { value: "belum", label: "Belum" },
+  { value: "sudah", label: "Sudah" },
+];
+
+/** Sementara tidak dikunci — Belum/Sudah bisa diganti bebas. */
+export function invoiceBolehDipilih(_current: OpsiInvoice, _target: OpsiInvoice): boolean {
+  return true;
+}
+
+export function pesanBlokirInvoice(_current: OpsiInvoice): string | null {
+  return null;
+}
+
+export function labelInvoice(value: OpsiInvoice): string {
+  return value === "sudah" ? "Sudah" : "Belum";
+}
+
+export function invoiceAtauBelum(value: OpsiInvoice | null | undefined): OpsiInvoice {
+  return value ?? "belum";
 }
 
 export const OPSI_PELUNASAN_PEMBAYARAN: { value: PelunasanPembayaran; label: string }[] = [
@@ -199,18 +263,15 @@ export const OPSI_PELUNASAN_PEMBAYARAN: { value: PelunasanPembayaran; label: str
   { value: "sudah", label: "Sudah" },
 ];
 
-/** Pelunasan: Belum → Sudah. Sudah permanen. */
+/** Sementara tidak dikunci — Belum/Sudah bisa diganti bebas. */
 export function pelunasanBolehDipilih(
-  current: PelunasanPembayaran,
-  target: PelunasanPembayaran,
+  _current: PelunasanPembayaran,
+  _target: PelunasanPembayaran,
 ): boolean {
-  if (current === "sudah") return false;
-  if (target === "belum") return false;
   return true;
 }
 
-export function pesanBlokirPelunasan(current: PelunasanPembayaran): string | null {
-  if (current === "sudah") return "Sudah dan tidak dapat diubah.";
+export function pesanBlokirPelunasan(_current: PelunasanPembayaran): string | null {
   return null;
 }
 

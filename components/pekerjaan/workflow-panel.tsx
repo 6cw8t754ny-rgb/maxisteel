@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 
+import { CatDasarBahanPicker } from "@/components/pekerjaan/cat-dasar-bahan-picker";
 import { DownpaymentPicker } from "@/components/pekerjaan/downpayment-picker";
+import { InvoicePicker } from "@/components/pekerjaan/invoice-picker";
 import { KetersediaanBahanPicker } from "@/components/pekerjaan/ketersediaan-bahan-picker";
 import { PelunasanPembayaranPicker } from "@/components/pekerjaan/pelunasan-pembayaran-picker";
 import { StageStatusPicker } from "@/components/pekerjaan/stage-status-picker";
@@ -11,29 +13,33 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import type { Pekerjaan } from "@/lib/database.types";
 import {
   loadStagesForPekerjaan,
-  pesanBlokirUbahTahap,
-  statusBolehDipilih,
-  tahapStageBolehDiubah,
   type PekerjaanStages,
   type StageTable,
   updateStageStatus,
 } from "@/lib/pekerjaan-stages";
 import {
   isMissingColumnError,
+  isOpsiLockError,
   mergePekerjaanOpsi,
+  setLocalCatDasarBahan,
+  setLocalInvoice,
+  setLocalKetersediaanBahan,
   setLocalOpsiDownpayment,
   setLocalPelunasan,
 } from "@/lib/pekerjaan-opsi-store";
 import {
+  catDasarAtauBelum,
   downpaymentAtauTidak,
   hitungPersentaseItemPekerjaan,
-  ketersediaanBolehDipilih,
+  invoiceAtauBelum,
   labelTipePerakitan,
   pelunasanAtauBelum,
-  pelunasanBolehDipilih,
-  pesanBlokirPelunasan,
+  BOBOT_JASA_BAHAN_ITEM,
+  BOBOT_JASA_ITEM,
   type KetersediaanBahan,
+  type OpsiCatDasarBahan,
   type OpsiDownpayment,
+  type OpsiInvoice,
   type PelunasanPembayaran,
   type StatusTahap,
   type TipePerakitan,
@@ -98,15 +104,10 @@ export function WorkflowPanel({ pekerjaanId }: Props) {
     id: string,
     status: StatusTahap,
   ) {
-    if (
-      !pekerjaan ||
-      !tahapStageBolehDiubah(pekerjaan.tipe, pekerjaan.tahap_saat_ini, stageKey, stages)
-    ) {
-      return;
-    }
+    if (!pekerjaan) return;
 
     const current = stages[stageKey]?.status;
-    if (!current || !statusBolehDipilih(current, status)) return;
+    if (!current || current === status) return;
 
     const { error: err } = await updateStageStatus(supabase, table, id, status);
     if (err) {
@@ -123,14 +124,55 @@ export function WorkflowPanel({ pekerjaanId }: Props) {
   }
 
   async function updateKetersediaanBahan(value: KetersediaanBahan) {
-    if (!pekerjaan || !ketersediaanBolehDipilih(pekerjaan.ketersediaan_bahan, value)) return;
+    if (!pekerjaan || pekerjaan.ketersediaan_bahan === value) return;
+
+    setPekerjaan({ ...pekerjaan, ketersediaan_bahan: value });
+    setLocalKetersediaanBahan(pekerjaanId, value);
 
     const { error: err } = await supabase
       .from("pekerjaan")
       .update({ ketersediaan_bahan: value })
       .eq("id", pekerjaanId);
-    if (err) setError(err.message);
-    else await load();
+
+    if (err) {
+      if (isMissingColumnError(err.message) || isOpsiLockError(err.message)) {
+        setError(null);
+        return;
+      }
+      setPekerjaan({ ...pekerjaan, ketersediaan_bahan: pekerjaan.ketersediaan_bahan });
+      setLocalKetersediaanBahan(pekerjaanId, pekerjaan.ketersediaan_bahan);
+      setError(`Ketersediaan bahan: ${err.message}`);
+      return;
+    }
+
+    setError(null);
+  }
+
+  async function updateCatDasarBahan(value: OpsiCatDasarBahan) {
+    if (!pekerjaan) return;
+    const current = catDasarAtauBelum(pekerjaan.cat_dasar_bahan);
+    if (current === value) return;
+
+    setPekerjaan({ ...pekerjaan, cat_dasar_bahan: value });
+    setLocalCatDasarBahan(pekerjaanId, value);
+
+    const { error: err } = await supabase
+      .from("pekerjaan")
+      .update({ cat_dasar_bahan: value })
+      .eq("id", pekerjaanId);
+
+    if (err) {
+      if (isMissingColumnError(err.message) || isOpsiLockError(err.message)) {
+        setError(null);
+        return;
+      }
+      setPekerjaan({ ...pekerjaan, cat_dasar_bahan: current });
+      setLocalCatDasarBahan(pekerjaanId, current);
+      setError(`Cat dasar bahan: ${err.message}`);
+      return;
+    }
+
+    setError(null);
   }
 
   async function updateOpsiDownpayment(value: OpsiDownpayment) {
@@ -163,9 +205,10 @@ export function WorkflowPanel({ pekerjaanId }: Props) {
   async function updatePelunasanPembayaran(value: PelunasanPembayaran) {
     if (!pekerjaan) return;
     const current = pelunasanAtauBelum(pekerjaan.pelunasan_pembayaran);
-    if (!pelunasanBolehDipilih(current, value)) return;
+    if (current === value) return;
 
     setPekerjaan({ ...pekerjaan, pelunasan_pembayaran: value });
+    setLocalPelunasan(pekerjaanId, value);
 
     const { error: err } = await supabase
       .from("pekerjaan")
@@ -173,13 +216,39 @@ export function WorkflowPanel({ pekerjaanId }: Props) {
       .eq("id", pekerjaanId);
 
     if (err) {
-      if (isMissingColumnError(err.message)) {
-        setLocalPelunasan(pekerjaanId, value);
+      if (isMissingColumnError(err.message) || isOpsiLockError(err.message)) {
         setError(null);
         return;
       }
       setPekerjaan({ ...pekerjaan, pelunasan_pembayaran: current });
+      setLocalPelunasan(pekerjaanId, current);
       setError(`Pelunasan: ${err.message}`);
+      return;
+    }
+
+    setError(null);
+  }
+
+  async function updateInvoice(value: OpsiInvoice) {
+    if (!pekerjaan) return;
+    const current = invoiceAtauBelum(pekerjaan.invoice);
+    if (current === value) return;
+
+    setPekerjaan({ ...pekerjaan, invoice: value });
+
+    const { error: err } = await supabase
+      .from("pekerjaan")
+      .update({ invoice: value })
+      .eq("id", pekerjaanId);
+
+    if (err) {
+      if (isMissingColumnError(err.message)) {
+        setLocalInvoice(pekerjaanId, value);
+        setError(null);
+        return;
+      }
+      setPekerjaan({ ...pekerjaan, invoice: current });
+      setError(`Invoice: ${err.message}`);
       return;
     }
 
@@ -191,12 +260,15 @@ export function WorkflowPanel({ pekerjaanId }: Props) {
   }
 
   const pelunasan = pelunasanAtauBelum(pekerjaan.pelunasan_pembayaran);
+  const invoice = invoiceAtauBelum(pekerjaan.invoice);
   const opsiDownpayment = downpaymentAtauTidak(pekerjaan.opsi_downpayment);
 
   const persentase = hitungPersentaseItemPekerjaan({
     tipe: pekerjaan.tipe,
     pelunasanPembayaran: pelunasan,
+    invoice,
     ketersediaanBahan: pekerjaan.ketersediaan_bahan,
+    catDasarBahan: catDasarAtauBelum(pekerjaan.cat_dasar_bahan),
     pengerjaanJasa: stages.pengerjaanJasa?.status,
     gambarKerja: stages.gambarKerja?.status,
     perakitan: stages.perakitan?.status,
@@ -243,13 +315,26 @@ export function WorkflowPanel({ pekerjaanId }: Props) {
         <>
           <section className="rounded-2xl border bg-white p-6 text-black shadow-sm">
             <h3 className="font-semibold text-black">Ketersediaan Bahan</h3>
-            {pekerjaan.ketersediaan_bahan === "sudah" ? (
-              <p className="mt-1 text-sm text-black">Sudah dan tidak dapat diubah.</p>
-            ) : null}
+            <p className="mt-1 text-sm text-black">
+              +{BOBOT_JASA_BAHAN_ITEM.ketersediaan_bahan}% progress saat Sudah
+            </p>
             <div className="mt-4">
               <KetersediaanBahanPicker
                 value={pekerjaan.ketersediaan_bahan}
                 onChange={updateKetersediaanBahan}
+              />
+            </div>
+          </section>
+
+          <section className="rounded-2xl border bg-white p-6 text-black shadow-sm">
+            <h3 className="font-semibold text-black">Cat Dasar Bahan</h3>
+            <p className="mt-1 text-sm text-black">
+              +{BOBOT_JASA_BAHAN_ITEM.cat_dasar_bahan}% progress saat Sudah
+            </p>
+            <div className="mt-4">
+              <CatDasarBahanPicker
+                value={catDasarAtauBelum(pekerjaan.cat_dasar_bahan)}
+                onChange={updateCatDasarBahan}
               />
             </div>
           </section>
@@ -269,27 +354,23 @@ export function WorkflowPanel({ pekerjaanId }: Props) {
               title="Perakitan"
               subtitle={labelTipePerakitan(perakitanTipe)}
               status={stages.perakitan.status}
-              disabled={!tahapStageBolehDiubah(pekerjaan.tipe, pekerjaan.tahap_saat_ini, "perakitan", stages)}
-              hint={pesanBlokirUbahTahap(pekerjaan.tipe, pekerjaan.tahap_saat_ini, "perakitan", stages)}
               onChange={(status) =>
                 updateStatus("perakitan", "perakitan", stages.perakitan!.id, status)
               }
               extra={
-                tahapStageBolehDiubah(pekerjaan.tipe, pekerjaan.tahap_saat_ini, "perakitan", stages) ? (
-                  <label className="mt-3 block text-sm font-medium text-black">
-                    Lokasi perakitan
-                    <select
-                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-black sm:w-auto"
-                      value={perakitanTipe}
-                      onChange={(e) =>
-                        updatePerakitanTipe(stages.perakitan!.id, e.target.value as TipePerakitan)
-                      }
-                    >
-                      <option value="lokasi">Di Lokasi</option>
-                      <option value="workshop">Di Workshop</option>
-                    </select>
-                  </label>
-                ) : null
+                <label className="mt-3 block text-sm font-medium text-black">
+                  Lokasi perakitan
+                  <select
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-black sm:w-auto"
+                    value={perakitanTipe}
+                    onChange={(e) =>
+                      updatePerakitanTipe(stages.perakitan!.id, e.target.value as TipePerakitan)
+                    }
+                  >
+                    <option value="lokasi">Di Lokasi</option>
+                    <option value="workshop">Di Workshop</option>
+                  </select>
+                </label>
               }
             />
           ) : null}
@@ -298,8 +379,6 @@ export function WorkflowPanel({ pekerjaanId }: Props) {
             <StageCard
               title="Pemasangan"
               status={stages.pemasangan.status}
-              disabled={!tahapStageBolehDiubah(pekerjaan.tipe, pekerjaan.tahap_saat_ini, "pemasangan", stages)}
-              hint={pesanBlokirUbahTahap(pekerjaan.tipe, pekerjaan.tahap_saat_ini, "pemasangan", stages)}
               onChange={(status) =>
                 updateStatus("pemasangan", "pemasangan", stages.pemasangan!.id, status)
               }
@@ -310,8 +389,6 @@ export function WorkflowPanel({ pekerjaanId }: Props) {
             <StageCard
               title="Finishing"
               status={stages.finishing.status}
-              disabled={!tahapStageBolehDiubah(pekerjaan.tipe, pekerjaan.tahap_saat_ini, "finishing", stages)}
-              hint={pesanBlokirUbahTahap(pekerjaan.tipe, pekerjaan.tahap_saat_ini, "finishing", stages)}
               onChange={(status) =>
                 updateStatus("finishing", "finishing", stages.finishing!.id, status)
               }
@@ -321,10 +398,26 @@ export function WorkflowPanel({ pekerjaanId }: Props) {
       ) : null}
 
       <section className="rounded-2xl border bg-white p-6 text-black shadow-sm">
+        <h3 className="font-semibold text-black">Invoice</h3>
+        <p className="mt-1 text-sm text-black">
+          +
+          {pekerjaan.tipe === "jasa" ? BOBOT_JASA_ITEM.invoice : BOBOT_JASA_BAHAN_ITEM.invoice}%
+          progress saat Sudah
+        </p>
+        <div className="mt-4">
+          <InvoicePicker value={invoice} onChange={updateInvoice} />
+        </div>
+      </section>
+
+      <section className="rounded-2xl border bg-white p-6 text-black shadow-sm">
         <h3 className="font-semibold text-black">Pelunasan Pembayaran</h3>
-        {pesanBlokirPelunasan(pelunasan) ? (
-          <p className="mt-1 text-sm text-black">{pesanBlokirPelunasan(pelunasan)}</p>
-        ) : null}
+        <p className="mt-1 text-sm text-black">
+          +
+          {pekerjaan.tipe === "jasa"
+            ? BOBOT_JASA_ITEM.pelunasan
+            : BOBOT_JASA_BAHAN_ITEM.pelunasan}
+          % progress saat Sudah
+        </p>
         <div className="mt-4">
           <PelunasanPembayaranPicker value={pelunasan} onChange={updatePelunasanPembayaran} />
         </div>
@@ -339,31 +432,24 @@ function StageCard({
   status,
   onChange,
   extra,
-  disabled = false,
-  hint,
 }: {
   title: string;
   subtitle?: string;
   status: StatusTahap;
   onChange: (status: StatusTahap) => void;
   extra?: ReactNode;
-  disabled?: boolean;
-  hint?: string | null;
 }) {
   return (
-    <section
-      className={`rounded-2xl border bg-white p-6 shadow-sm ${disabled ? "opacity-75" : ""}`}
-    >
+    <section className="rounded-2xl border bg-white p-6 shadow-sm">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className={`font-semibold ${disabled ? "text-black" : "text-black"}`}>{title}</h3>
+          <h3 className="font-semibold text-black">{title}</h3>
           {subtitle ? <p className="mt-0.5 text-sm text-black">{subtitle}</p> : null}
-          {hint ? <p className="mt-1 text-sm text-black">{hint}</p> : null}
         </div>
         <StatusBadge status={status} variant="tahap" />
       </div>
       <div className="mt-4">
-        <StageStatusPicker value={status} onChange={onChange} disabled={disabled} />
+        <StageStatusPicker value={status} onChange={onChange} />
       </div>
       {extra}
     </section>

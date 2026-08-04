@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
+import { CatDasarBahanPicker } from "@/components/pekerjaan/cat-dasar-bahan-picker";
 import { DownpaymentPicker } from "@/components/pekerjaan/downpayment-picker";
+import { InvoicePicker } from "@/components/pekerjaan/invoice-picker";
 import { KetersediaanBahanPicker } from "@/components/pekerjaan/ketersediaan-bahan-picker";
 import { PelunasanPembayaranPicker } from "@/components/pekerjaan/pelunasan-pembayaran-picker";
 import { StageStatusPicker } from "@/components/pekerjaan/stage-status-picker";
@@ -13,21 +15,37 @@ import { useProtectedAction } from "@/hooks/use-protected-action";
 import type { Pekerjaan } from "@/lib/database.types";
 import {
   loadStagesForPekerjaan,
-  pesanBlokirUbahTahap,
-  statusBolehDipilih,
-  tahapStageBolehDiubah,
   type PekerjaanStages,
   type StageTable,
   updateStageStatus,
 } from "@/lib/pekerjaan-stages";
 import {
   isMissingColumnError,
+  isOpsiLockError,
   mergePekerjaanOpsi,
+  setLocalCatDasarBahan,
+  setLocalInvoice,
   setLocalKetersediaanBahan,
   setLocalOpsiDownpayment,
   setLocalPelunasan,
 } from "@/lib/pekerjaan-opsi-store";
-import { hitungPersentaseItemPekerjaan, downpaymentAtauTidak, ketersediaanBolehDipilih, labelTipePekerjaan, pelunasanAtauBelum, pelunasanBolehDipilih, pesanBlokirPelunasan, type KetersediaanBahan, type OpsiDownpayment, type PelunasanPembayaran, type StatusTahap, type TipePekerjaan } from "@/lib/workflow";
+import {
+  hitungPersentaseItemPekerjaan,
+  catDasarAtauBelum,
+  downpaymentAtauTidak,
+  invoiceAtauBelum,
+  labelTipePekerjaan,
+  pelunasanAtauBelum,
+  BOBOT_JASA_BAHAN_ITEM,
+  BOBOT_JASA_ITEM,
+  type KetersediaanBahan,
+  type OpsiCatDasarBahan,
+  type OpsiDownpayment,
+  type OpsiInvoice,
+  type PelunasanPembayaran,
+  type StatusTahap,
+  type TipePekerjaan,
+} from "@/lib/workflow";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 type Props = {
@@ -137,13 +155,7 @@ export function PekerjaanListManager({
   ) {
     const stages = stagesByPekerjaan[item.id] ?? {};
     const current = stages[stageKey]?.status;
-    if (
-      !current ||
-      !tahapStageBolehDiubah(item.tipe, item.tahap_saat_ini, stageKey, stages) ||
-      !statusBolehDipilih(current, status)
-    ) {
-      return;
-    }
+    if (!current || current === status) return;
 
     const { error: err } = await updateStageStatus(supabase, table, stageId, status);
     if (err) {
@@ -154,11 +166,12 @@ export function PekerjaanListManager({
   }
 
   async function updateKetersediaanBahan(item: Pekerjaan, value: KetersediaanBahan) {
-    if (!ketersediaanBolehDipilih(item.ketersediaan_bahan, value)) return;
+    if (item.ketersediaan_bahan === value) return;
 
     setPekerjaan((prev) =>
       prev.map((p) => (p.id === item.id ? { ...p, ketersediaan_bahan: value } : p)),
     );
+    setLocalKetersediaanBahan(item.id, value);
 
     const { error: err } = await supabase
       .from("pekerjaan")
@@ -166,15 +179,45 @@ export function PekerjaanListManager({
       .eq("id", item.id);
 
     if (err) {
-      if (isMissingColumnError(err.message)) {
-        setLocalKetersediaanBahan(item.id, value);
+      if (isMissingColumnError(err.message) || isOpsiLockError(err.message)) {
         setError(null);
         return;
       }
       setPekerjaan((prev) =>
         prev.map((p) => (p.id === item.id ? { ...p, ketersediaan_bahan: item.ketersediaan_bahan } : p)),
       );
+      setLocalKetersediaanBahan(item.id, item.ketersediaan_bahan);
       setError(`Ketersediaan bahan: ${err.message}`);
+      return;
+    }
+
+    setError(null);
+  }
+
+  async function updateCatDasarBahan(item: Pekerjaan, value: OpsiCatDasarBahan) {
+    const current = catDasarAtauBelum(item.cat_dasar_bahan);
+    if (current === value) return;
+
+    setPekerjaan((prev) =>
+      prev.map((p) => (p.id === item.id ? { ...p, cat_dasar_bahan: value } : p)),
+    );
+    setLocalCatDasarBahan(item.id, value);
+
+    const { error: err } = await supabase
+      .from("pekerjaan")
+      .update({ cat_dasar_bahan: value })
+      .eq("id", item.id);
+
+    if (err) {
+      if (isMissingColumnError(err.message) || isOpsiLockError(err.message)) {
+        setError(null);
+        return;
+      }
+      setPekerjaan((prev) =>
+        prev.map((p) => (p.id === item.id ? { ...p, cat_dasar_bahan: current } : p)),
+      );
+      setLocalCatDasarBahan(item.id, current);
+      setError(`Cat dasar bahan: ${err.message}`);
       return;
     }
 
@@ -213,11 +256,12 @@ export function PekerjaanListManager({
 
   async function updatePelunasanPembayaran(item: Pekerjaan, value: PelunasanPembayaran) {
     const current = pelunasanAtauBelum(item.pelunasan_pembayaran);
-    if (!pelunasanBolehDipilih(current, value)) return;
+    if (current === value) return;
 
     setPekerjaan((prev) =>
       prev.map((p) => (p.id === item.id ? { ...p, pelunasan_pembayaran: value } : p)),
     );
+    setLocalPelunasan(item.id, value);
     setSuccess(null);
 
     const { error: err } = await supabase
@@ -226,15 +270,46 @@ export function PekerjaanListManager({
       .eq("id", item.id);
 
     if (err) {
-      if (isMissingColumnError(err.message)) {
-        setLocalPelunasan(item.id, value);
+      if (isMissingColumnError(err.message) || isOpsiLockError(err.message)) {
+        // UI + localStorage sudah diset; biarkan bisa diganti meski DB masih terkunci.
         setError(null);
         return;
       }
       setPekerjaan((prev) =>
         prev.map((p) => (p.id === item.id ? { ...p, pelunasan_pembayaran: current } : p)),
       );
+      setLocalPelunasan(item.id, current);
       setError(`Pelunasan: ${err.message}`);
+      return;
+    }
+
+    setError(null);
+  }
+
+  async function updateInvoice(item: Pekerjaan, value: OpsiInvoice) {
+    const current = invoiceAtauBelum(item.invoice);
+    if (current === value) return;
+
+    setPekerjaan((prev) =>
+      prev.map((p) => (p.id === item.id ? { ...p, invoice: value } : p)),
+    );
+    setSuccess(null);
+
+    const { error: err } = await supabase
+      .from("pekerjaan")
+      .update({ invoice: value })
+      .eq("id", item.id);
+
+    if (err) {
+      if (isMissingColumnError(err.message)) {
+        setLocalInvoice(item.id, value);
+        setError(null);
+        return;
+      }
+      setPekerjaan((prev) =>
+        prev.map((p) => (p.id === item.id ? { ...p, invoice: current } : p)),
+      );
+      setError(`Invoice: ${err.message}`);
       return;
     }
 
@@ -256,8 +331,11 @@ export function PekerjaanListManager({
           nama,
           tipe: form.tipe,
           opsi_downpayment: "tidak",
+          invoice: "belum",
           pelunasan_pembayaran: "belum",
-          ...(form.tipe === "jasa_bahan" ? { ketersediaan_bahan: "belum" as const } : {}),
+          ...(form.tipe === "jasa_bahan"
+            ? { ketersediaan_bahan: "belum" as const, cat_dasar_bahan: "belum" as const }
+            : {}),
         })
         .select("id")
         .single();
@@ -282,13 +360,21 @@ export function PekerjaanListManager({
 
         if (fallback?.id) {
           setLocalOpsiDownpayment(fallback.id, "tidak");
+          setLocalInvoice(fallback.id, "belum");
           setLocalPelunasan(fallback.id, "belum");
-          if (form.tipe === "jasa_bahan") setLocalKetersediaanBahan(fallback.id, "belum");
+          if (form.tipe === "jasa_bahan") {
+            setLocalKetersediaanBahan(fallback.id, "belum");
+            setLocalCatDasarBahan(fallback.id, "belum");
+          }
         }
       } else if (created?.id) {
         setLocalOpsiDownpayment(created.id, "tidak");
+        setLocalInvoice(created.id, "belum");
         setLocalPelunasan(created.id, "belum");
-        if (form.tipe === "jasa_bahan") setLocalKetersediaanBahan(created.id, "belum");
+        if (form.tipe === "jasa_bahan") {
+          setLocalKetersediaanBahan(created.id, "belum");
+          setLocalCatDasarBahan(created.id, "belum");
+        }
       }
 
       setError(null);
@@ -382,18 +468,20 @@ export function PekerjaanListManager({
                 {pekerjaan.map((item, index) => {
                   const stages = stagesByPekerjaan[item.id] ?? {};
                   const pelunasan = pelunasanAtauBelum(item.pelunasan_pembayaran);
+                  const invoice = invoiceAtauBelum(item.invoice);
                   const opsiDownpayment = downpaymentAtauTidak(item.opsi_downpayment);
                   const persentase = hitungPersentaseItemPekerjaan({
                     tipe: item.tipe,
                     pelunasanPembayaran: pelunasan,
+                    invoice,
                     ketersediaanBahan: item.ketersediaan_bahan,
+                    catDasarBahan: catDasarAtauBelum(item.cat_dasar_bahan),
                     pengerjaanJasa: stages.pengerjaanJasa?.status,
                     gambarKerja: stages.gambarKerja?.status,
                     perakitan: stages.perakitan?.status,
                     pemasangan: stages.pemasangan?.status,
                     finishing: stages.finishing?.status,
                   });
-                  const pesanPelunasan = pesanBlokirPelunasan(pelunasan);
                   return (
                     <li key={item.id} className="rounded-xl border p-4">
                       <div>
@@ -427,21 +515,39 @@ export function PekerjaanListManager({
                         </div>
 
                         {item.tipe === "jasa_bahan" ? (
-                          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                            <div>
-                              <p className="text-sm font-medium text-black">Ketersediaan Bahan</p>
-                              {item.ketersediaan_bahan === "sudah" ? (
-                                <p className="text-xs text-black">Sudah dan tidak dapat diubah.</p>
-                              ) : null}
+                          <>
+                            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                              <div>
+                                <p className="text-sm font-medium text-black">Ketersediaan Bahan</p>
+                                <p className="text-xs text-black">
+                                  +{BOBOT_JASA_BAHAN_ITEM.ketersediaan_bahan}% progress saat Sudah
+                                </p>
+                              </div>
+                              <KetersediaanBahanPicker
+                                compact
+                                value={item.ketersediaan_bahan}
+                                onChange={(value) =>
+                                  runProtected(() => updateKetersediaanBahan(item, value))
+                                }
+                              />
                             </div>
-                            <KetersediaanBahanPicker
-                              compact
-                              value={item.ketersediaan_bahan}
-                              onChange={(value) =>
-                                runProtected(() => updateKetersediaanBahan(item, value))
-                              }
-                            />
-                          </div>
+
+                            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                              <div>
+                                <p className="text-sm font-medium text-black">Cat Dasar Bahan</p>
+                                <p className="text-xs text-black">
+                                  +{BOBOT_JASA_BAHAN_ITEM.cat_dasar_bahan}% progress saat Sudah
+                                </p>
+                              </div>
+                              <CatDasarBahanPicker
+                                compact
+                                value={catDasarAtauBelum(item.cat_dasar_bahan)}
+                                onChange={(value) =>
+                                  runProtected(() => updateCatDasarBahan(item, value))
+                                }
+                              />
+                            </div>
+                          </>
                         ) : null}
 
                         {item.tipe === "jasa" && stages.pengerjaanJasa ? (
@@ -466,25 +572,11 @@ export function PekerjaanListManager({
                           ? JASA_BAHAN_LABELS.map(({ key, label, table }) => {
                               const stage = stages[key];
                               if (!stage) return null;
-                              const bolehDiubah = tahapStageBolehDiubah(
-                                item.tipe,
-                                item.tahap_saat_ini,
-                                key,
-                                stages,
-                              );
-                              const pesanBlokir = pesanBlokirUbahTahap(
-                                item.tipe,
-                                item.tahap_saat_ini,
-                                key,
-                                stages,
-                              );
                               return (
                                 <StageRow
                                   key={key}
                                   label={label}
                                   status={stage.status}
-                                  disabled={!bolehDiubah}
-                                  hint={pesanBlokir}
                                   onChange={(status) =>
                                     runProtected(() =>
                                       updateStageStatusForItem(item, key, table, stage.id, status),
@@ -497,10 +589,34 @@ export function PekerjaanListManager({
 
                         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                           <div>
+                            <p className="text-sm font-medium text-black">Invoice</p>
+                            <p className="text-xs text-black">
+                              +
+                              {item.tipe === "jasa"
+                                ? BOBOT_JASA_ITEM.invoice
+                                : BOBOT_JASA_BAHAN_ITEM.invoice}
+                              % progress saat Sudah
+                            </p>
+                          </div>
+                          <InvoicePicker
+                            compact
+                            value={invoice}
+                            onChange={(value) =>
+                              runProtected(() => updateInvoice(item, value))
+                            }
+                          />
+                        </div>
+
+                        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                          <div>
                             <p className="text-sm font-medium text-black">Pelunasan Pembayaran</p>
-                            {pesanPelunasan ? (
-                              <p className="text-xs text-black">{pesanPelunasan}</p>
-                            ) : null}
+                            <p className="text-xs text-black">
+                              +
+                              {item.tipe === "jasa"
+                                ? BOBOT_JASA_ITEM.pelunasan
+                                : BOBOT_JASA_BAHAN_ITEM.pelunasan}
+                              % progress saat Sudah
+                            </p>
                           </div>
                           <PelunasanPembayaranPicker
                             compact
@@ -534,24 +650,17 @@ function StageRow({
   label,
   status,
   onChange,
-  disabled = false,
-  hint,
 }: {
   label: string;
   status: StatusTahap;
   onChange: (status: StatusTahap) => void;
-  disabled?: boolean;
-  hint?: string | null;
 }) {
   return (
     <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
       <div>
-        <p className={`text-sm font-medium ${disabled ? "text-black" : "text-black"}`}>
-          {label}
-        </p>
-        {hint ? <p className="text-xs text-black">{hint}</p> : null}
+        <p className="text-sm font-medium text-black">{label}</p>
       </div>
-      <StageStatusPicker value={status} onChange={onChange} compact disabled={disabled} />
+      <StageStatusPicker value={status} onChange={onChange} compact />
     </div>
   );
 }

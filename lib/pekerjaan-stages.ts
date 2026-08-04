@@ -23,31 +23,6 @@ export const URUTAN_JASA_BAHAN: (keyof PekerjaanStages)[] = [
   "finishing",
 ];
 
-const LABEL_STAGE: Record<keyof PekerjaanStages, string> = {
-  gambarKerja: "Gambar Kerja",
-  perakitan: "Perakitan",
-  pemasangan: "Pemasangan",
-  finishing: "Finishing",
-  pengerjaanJasa: "Pengerjaan Jasa",
-};
-
-const STAGE_KEY_TO_TAHAP: Partial<Record<keyof PekerjaanStages, TahapPekerjaan>> = {
-  gambarKerja: "gambar_kerja",
-  perakitan: "perakitan",
-  pemasangan: "pemasangan",
-  finishing: "finishing",
-  pengerjaanJasa: "pengerjaan",
-};
-
-const TAHAP_PROSES_JASA_BAHAN: TahapPekerjaan[] = [
-  "gambar_kerja",
-  "perakitan",
-  "pemasangan",
-  "finishing",
-];
-
-const URUTAN_STATUS: StatusTahap[] = ["menunggu", "proses", "lengkap"];
-
 export type StageTable =
   | "pengerjaan_jasa"
   | "gambar_kerja"
@@ -173,75 +148,27 @@ export function pesanBlokirLanjutTahap(
   return `Set tahap ${labelTahap(tahapSaatIni)} ke Selesai terlebih dahulu untuk lanjut ke ${labelTahap(next)}.`;
 }
 
-/** Status hanya boleh maju (tidak bisa undo ke status sebelumnya). */
-export function statusBolehDipilih(current: StatusTahap, target: StatusTahap): boolean {
-  if (current === "lengkap") return false;
-  const currentIdx = URUTAN_STATUS.indexOf(current);
-  const targetIdx = URUTAN_STATUS.indexOf(target);
-  return targetIdx >= currentIdx;
-}
-
-/** Tahap hanya boleh diubah jika belum Selesai dan belum dilewati. */
-export function tahapStageBolehDiubah(
-  tipe: TipePekerjaan,
-  tahapSaatIni: TahapPekerjaan,
-  stageKey: keyof PekerjaanStages,
-  stages: PekerjaanStages,
-): boolean {
-  const stage = stages[stageKey];
-  if (!stage) return false;
-  if (stage.status === "lengkap") return false;
-
-  if (tipe === "jasa") return stageKey === "pengerjaanJasa";
-
-  const tahapStage = STAGE_KEY_TO_TAHAP[stageKey];
-  if (tahapStage) {
-    const idxSaatIni = TAHAP_PROSES_JASA_BAHAN.indexOf(tahapSaatIni);
-    const idxStage = TAHAP_PROSES_JASA_BAHAN.indexOf(tahapStage);
-    if (idxSaatIni !== -1 && idxStage !== -1 && idxStage < idxSaatIni) return false;
-  }
-
-  const index = URUTAN_JASA_BAHAN.indexOf(stageKey);
-  if (index === -1) return false;
-  if (index === 0) return true;
-
-  for (let i = 0; i < index; i++) {
-    const prev = stages[URUTAN_JASA_BAHAN[i]];
-    if (prev?.status !== "lengkap") return false;
-  }
+/** Sementara tidak dikunci — status bisa diganti bebas ke arah mana pun. */
+export function statusBolehDipilih(_current: StatusTahap, _target: StatusTahap): boolean {
   return true;
 }
 
-export function pesanBlokirUbahTahap(
-  tipe: TipePekerjaan,
-  tahapSaatIni: TahapPekerjaan,
+/** Sementara tidak dikunci — semua tahap bisa diubah tanpa urutan. */
+export function tahapStageBolehDiubah(
+  _tipe: TipePekerjaan,
+  _tahapSaatIni: TahapPekerjaan,
   stageKey: keyof PekerjaanStages,
   stages: PekerjaanStages,
+): boolean {
+  return Boolean(stages[stageKey]);
+}
+
+export function pesanBlokirUbahTahap(
+  _tipe: TipePekerjaan,
+  _tahapSaatIni: TahapPekerjaan,
+  _stageKey: keyof PekerjaanStages,
+  _stages: PekerjaanStages,
 ): string | null {
-  const stage = stages[stageKey];
-  if (stage?.status === "lengkap") {
-    return "Status sudah Selesai dan tidak dapat diubah.";
-  }
-
-  if (tipe === "jasa_bahan") {
-    const tahapStage = STAGE_KEY_TO_TAHAP[stageKey];
-    if (tahapStage) {
-      const idxSaatIni = TAHAP_PROSES_JASA_BAHAN.indexOf(tahapSaatIni);
-      const idxStage = TAHAP_PROSES_JASA_BAHAN.indexOf(tahapStage);
-      if (idxSaatIni !== -1 && idxStage !== -1 && idxStage < idxSaatIni) {
-        return "Tahap ini sudah dilewati dan tidak dapat diubah.";
-      }
-    }
-  }
-
-  if (tahapStageBolehDiubah(tipe, tahapSaatIni, stageKey, stages)) return null;
-
-  for (const prevKey of URUTAN_JASA_BAHAN) {
-    if (prevKey === stageKey) break;
-    if (stages[prevKey]?.status !== "lengkap") {
-      return `Selesaikan ${LABEL_STAGE[prevKey]} terlebih dahulu.`;
-    }
-  }
   return null;
 }
 

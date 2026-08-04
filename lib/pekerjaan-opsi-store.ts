@@ -1,8 +1,16 @@
-import type { KetersediaanBahan, OpsiDownpayment, PelunasanPembayaran } from "@/lib/workflow";
+import type {
+  KetersediaanBahan,
+  OpsiCatDasarBahan,
+  OpsiDownpayment,
+  OpsiInvoice,
+  PelunasanPembayaran,
+} from "@/lib/workflow";
 
 const DP_KEY = "maxisteel-opsi-downpayment";
 const PP_KEY = "maxisteel-pelunasan-pembayaran";
 const KB_KEY = "maxisteel-ketersediaan-bahan";
+const CD_KEY = "maxisteel-cat-dasar-bahan";
+const IV_KEY = "maxisteel-invoice";
 
 function readMap(key: string): Record<string, string> {
   if (typeof window === "undefined") return {};
@@ -27,12 +35,27 @@ function setValue(key: string, pekerjaanId: string, value: string) {
 export function isMissingColumnError(message: string): boolean {
   const lower = message.toLowerCase();
   return (
-    lower.includes("opsi_downpayment") ||
-    lower.includes("pelunasan_pembayaran") ||
-    lower.includes("ketersediaan_bahan") ||
     lower.includes("schema cache") ||
-    lower.includes("column") ||
-    lower.includes("pgrst204")
+    lower.includes("pgrst204") ||
+    (lower.includes("column") &&
+      (lower.includes("opsi_downpayment") ||
+        lower.includes("pelunasan_pembayaran") ||
+        lower.includes("ketersediaan_bahan") ||
+        lower.includes("cat_dasar_bahan") ||
+        lower.includes("opsi_cat_dasar_bahan") ||
+        lower.includes("invoice") ||
+        lower.includes("opsi_invoice")))
+  );
+}
+
+/** Error DB yang mengunci opsi (trigger lama) — UI tetap boleh simpan lokal sementara. */
+export function isOpsiLockError(message: string): boolean {
+  const lower = message.toLowerCase();
+  return (
+    lower.includes("tidak dapat diubah") ||
+    lower.includes("hanya bisa sudah") ||
+    lower.includes("downpayment") ||
+    lower.includes("cegah_undo")
   );
 }
 
@@ -63,20 +86,45 @@ export function setLocalKetersediaanBahan(pekerjaanId: string, value: Ketersedia
   setValue(KB_KEY, pekerjaanId, value);
 }
 
+export function getLocalCatDasarBahan(pekerjaanId: string): OpsiCatDasarBahan | null {
+  const value = readMap(CD_KEY)[pekerjaanId];
+  return value === "belum" || value === "sudah" ? value : null;
+}
+
+export function setLocalCatDasarBahan(pekerjaanId: string, value: OpsiCatDasarBahan) {
+  setValue(CD_KEY, pekerjaanId, value);
+}
+
+export function getLocalInvoice(pekerjaanId: string): OpsiInvoice | null {
+  const value = readMap(IV_KEY)[pekerjaanId];
+  return value === "belum" || value === "sudah" ? value : null;
+}
+
+export function setLocalInvoice(pekerjaanId: string, value: OpsiInvoice) {
+  setValue(IV_KEY, pekerjaanId, value);
+}
+
 export function mergePekerjaanOpsi<T extends {
   id: string;
   opsi_downpayment?: OpsiDownpayment | null;
   pelunasan_pembayaran?: PelunasanPembayaran | null;
   ketersediaan_bahan?: KetersediaanBahan | null;
+  cat_dasar_bahan?: OpsiCatDasarBahan | null;
+  invoice?: OpsiInvoice | null;
 }>(item: T): T {
   const localDp = getLocalOpsiDownpayment(item.id);
   const localPp = getLocalPelunasan(item.id);
   const localKb = getLocalKetersediaanBahan(item.id);
+  const localCd = getLocalCatDasarBahan(item.id);
+  const localIv = getLocalInvoice(item.id);
 
+  // Prefer local override agar UI tetap bisa diganti meski trigger DB lama masih aktif.
   return {
     ...item,
-    opsi_downpayment: item.opsi_downpayment ?? localDp ?? "tidak",
-    pelunasan_pembayaran: item.pelunasan_pembayaran ?? localPp ?? "belum",
-    ketersediaan_bahan: item.ketersediaan_bahan ?? localKb ?? "belum",
+    opsi_downpayment: localDp ?? item.opsi_downpayment ?? "tidak",
+    pelunasan_pembayaran: localPp ?? item.pelunasan_pembayaran ?? "belum",
+    ketersediaan_bahan: localKb ?? item.ketersediaan_bahan ?? "belum",
+    cat_dasar_bahan: localCd ?? item.cat_dasar_bahan ?? "belum",
+    invoice: localIv ?? item.invoice ?? "belum",
   };
 }
