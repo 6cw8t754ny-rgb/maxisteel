@@ -18,6 +18,12 @@ export default async function KontraktorDetailPage({ params }: Props) {
 
   if (!kontraktor) notFound();
 
+  const { data: lokasi, error } = await supabase
+    .from("lokasi")
+    .select("*")
+    .eq("kontraktor_id", kontraktor.id)
+    .order("created_at", { ascending: false });
+
   return (
     <AppShell
       title={`Alamat Proyek — ${kontraktor.nama}`}
@@ -26,7 +32,12 @@ export default async function KontraktorDetailPage({ params }: Props) {
       <Link href="/kontraktor" className="mb-6 inline-block text-sm text-black hover:underline">
         ← Kembali ke daftar kontraktor
       </Link>
-      <LokasiManager kontraktorId={kontraktor.id} kontraktorNama={kontraktor.nama} />
+      <LokasiManager
+        kontraktorId={kontraktor.id}
+        kontraktorNama={kontraktor.nama}
+        initialRows={lokasi ?? []}
+        initialError={error?.message ?? null}
+      />
     </AppShell>
   );
 }

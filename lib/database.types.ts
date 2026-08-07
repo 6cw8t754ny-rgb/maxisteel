@@ -81,11 +81,169 @@ export type Database = {
         };
         Relationships: [];
       };
+      penawaran: {
+        Row: {
+          id: string;
+          lokasi_id: string;
+          nomor: string;
+          nama: string;
+          tanggal: string;
+          nilai_total: number;
+          target_dp: number;
+          keterangan: string;
+          file_pdf: string;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          lokasi_id: string;
+          nomor?: string;
+          nama: string;
+          tanggal?: string;
+          nilai_total?: number;
+          target_dp?: number;
+          keterangan?: string;
+          file_pdf?: string;
+        };
+        Update: {
+          nomor?: string;
+          nama?: string;
+          tanggal?: string;
+          nilai_total?: number;
+          target_dp?: number;
+          keterangan?: string;
+          file_pdf?: string;
+        };
+        Relationships: [];
+      };
+      pembayaran_penawaran: {
+        Row: {
+          id: string;
+          penawaran_id: string;
+          jenis: Database["public"]["Enums"]["jenis_pembayaran_penawaran"];
+          jumlah: number;
+          tanggal_bayar: string;
+          nomor_bukti: string;
+          bukti_url: string;
+          keterangan: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          penawaran_id: string;
+          jenis: Database["public"]["Enums"]["jenis_pembayaran_penawaran"];
+          jumlah: number;
+          tanggal_bayar?: string;
+          nomor_bukti?: string;
+          bukti_url?: string;
+          keterangan?: string;
+        };
+        Update: {
+          jenis?: Database["public"]["Enums"]["jenis_pembayaran_penawaran"];
+          jumlah?: number;
+          tanggal_bayar?: string;
+          nomor_bukti?: string;
+          bukti_url?: string;
+          keterangan?: string;
+        };
+        Relationships: [];
+      };
+      invoice_penawaran: {
+        Row: {
+          id: string;
+          penawaran_id: string;
+          nomor: string;
+          tanggal: string;
+          nilai: number;
+          status: Database["public"]["Enums"]["status_dokumen"];
+          keterangan: string;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          penawaran_id: string;
+          nomor?: string;
+          tanggal?: string;
+          nilai?: number;
+          status?: Database["public"]["Enums"]["status_dokumen"];
+          keterangan?: string;
+        };
+        Update: {
+          nomor?: string;
+          tanggal?: string;
+          nilai?: number;
+          status?: Database["public"]["Enums"]["status_dokumen"];
+          keterangan?: string;
+        };
+        Relationships: [];
+      };
+      surat_jalan: {
+        Row: {
+          id: string;
+          penawaran_id: string;
+          nomor: string;
+          tanggal: string;
+          pengirim: string;
+          penerima: string;
+          kendaraan: string;
+          status: Database["public"]["Enums"]["status_surat_jalan"];
+          keterangan: string;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          penawaran_id: string;
+          nomor?: string;
+          tanggal?: string;
+          pengirim?: string;
+          penerima?: string;
+          kendaraan?: string;
+          status?: Database["public"]["Enums"]["status_surat_jalan"];
+          keterangan?: string;
+        };
+        Update: {
+          nomor?: string;
+          tanggal?: string;
+          pengirim?: string;
+          penerima?: string;
+          kendaraan?: string;
+          status?: Database["public"]["Enums"]["status_surat_jalan"];
+          keterangan?: string;
+        };
+        Relationships: [];
+      };
+      surat_jalan_item: {
+        Row: {
+          id: string;
+          surat_jalan_id: string;
+          pekerjaan_id: string | null;
+          uraian: string;
+          qty: number;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          surat_jalan_id: string;
+          pekerjaan_id?: string | null;
+          uraian?: string;
+          qty?: number;
+        };
+        Update: {
+          pekerjaan_id?: string | null;
+          uraian?: string;
+          qty?: number;
+        };
+        Relationships: [];
+      };
       pekerjaan: {
         Row: {
           id: string;
           lokasi_id: string;
-          downpayment_id: string;
+          penawaran_id: string | null;
+          downpayment_id: string | null;
           nama: string;
           tipe: Database["public"]["Enums"]["tipe_pekerjaan"];
           tahap_saat_ini: Database["public"]["Enums"]["tahap_pekerjaan"];
@@ -100,7 +258,8 @@ export type Database = {
         };
         Insert: {
           lokasi_id: string;
-          downpayment_id: string;
+          penawaran_id?: string | null;
+          downpayment_id?: string | null;
           nama: string;
           tipe: Database["public"]["Enums"]["tipe_pekerjaan"];
           ketersediaan_bahan?: Database["public"]["Enums"]["ketersediaan_bahan"];
@@ -111,6 +270,7 @@ export type Database = {
         };
         Update: {
           nama?: string;
+          penawaran_id?: string | null;
           tipe?: Database["public"]["Enums"]["tipe_pekerjaan"];
           tahap_saat_ini?: Database["public"]["Enums"]["tahap_pekerjaan"];
           ketersediaan_bahan?: Database["public"]["Enums"]["ketersediaan_bahan"];
@@ -313,6 +473,9 @@ export type Database = {
       opsi_cat_dasar_bahan: "belum" | "sudah";
       opsi_invoice: "belum" | "sudah";
       pelunasan_pembayaran: "belum" | "sudah";
+      jenis_pembayaran_penawaran: "dp" | "cicilan_bertahap" | "pelunasan";
+      status_dokumen: "draft" | "terbit";
+      status_surat_jalan: "draft" | "dikirim" | "diterima";
     };
     CompositeTypes: Record<string, never>;
   };
@@ -321,4 +484,9 @@ export type Database = {
 export type Kontraktor = Database["public"]["Tables"]["kontraktor"]["Row"];
 export type Lokasi = Database["public"]["Tables"]["lokasi"]["Row"];
 export type Downpayment = Database["public"]["Tables"]["downpayment"]["Row"];
+export type Penawaran = Database["public"]["Tables"]["penawaran"]["Row"];
+export type PembayaranPenawaran = Database["public"]["Tables"]["pembayaran_penawaran"]["Row"];
+export type InvoicePenawaran = Database["public"]["Tables"]["invoice_penawaran"]["Row"];
+export type SuratJalan = Database["public"]["Tables"]["surat_jalan"]["Row"];
+export type SuratJalanItem = Database["public"]["Tables"]["surat_jalan_item"]["Row"];
 export type Pekerjaan = Database["public"]["Tables"]["pekerjaan"]["Row"];

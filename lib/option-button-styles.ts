@@ -7,6 +7,8 @@ const ACTIVE_BG: Record<string, string> = {
   lengkap: "border-green-400 bg-green-200",
   belum: "border-red-400 bg-red-200",
   sudah: "border-green-400 bg-green-200",
+  lokasi: "border-sky-400 bg-sky-200",
+  workshop: "border-amber-400 bg-amber-200",
 };
 
 function activeBg(value: string): string {

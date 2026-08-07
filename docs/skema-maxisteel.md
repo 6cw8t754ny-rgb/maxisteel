@@ -84,14 +84,29 @@ Sementara semua opsi dari Ketersediaan Bahan sampai Pelunasan **tidak dikunci** 
 |-------|---------|------------------|
 | 1 | `kontraktor` | — |
 | 2 | `lokasi` | — |
-| 3 | `downpayment` | `persentase` |
-| 4 | `pekerjaan` | `persentase_total` |
+| 3 | `penawaran` | nilai_total, target_dp (+ ledger pembayaran) |
+| 4 | `pekerjaan` | `persentase_total` (progress produksi per item) |
 | 5a | `pengerjaan_jasa` | `persentase` (tipe jasa) |
 | 5b | `gambar_kerja` | `persentase` |
 | 5c | `perakitan` | `persentase` |
 | 5d | `pemasangan` | `persentase` |
 | 5e | `finishing` | `persentase` |
-| 5f | `pembayaran` | `persentase` (pelunasan jasa) |
+
+### Penawaran (keuangan & dokumen)
+
+Satu proyek (`lokasi`) bisa punya banyak **penawaran**. Satu penawaran berisi beberapa item `pekerjaan`.
+
+- **DP / cicilan / pelunasan** → tabel `pembayaran_penawaran` (`jenis`: `dp` | `pelunasan`)
+- **Invoice** → `invoice_penawaran` (satu dokumen utama per penawaran; status `terbit` = bobot invoice item Sudah)
+- **Surat jalan** → `surat_jalan` + `surat_jalan_item` (bisa link ke item pekerjaan)
+
+Progress item (`persentase_total`) membaca invoice/pelunasan dari penawaran induk bila `penawaran_id` terisi. Flag Belum/Sudah di item hanya fallback untuk data tanpa penawaran.
+
+`downpayment_id` di pekerjaan **opsional** (deprecated); uang dikelola di level penawaran.
+
+Jalankan:
+- `scripts/apply-penawaran.sql` / `node scripts/apply-penawaran.mjs`
+- `scripts/apply-penawaran-progress.sql` / `node scripts/apply-penawaran-progress.mjs`
 
 ## Tabel database
 

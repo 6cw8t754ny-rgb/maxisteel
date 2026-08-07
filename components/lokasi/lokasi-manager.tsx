@@ -7,43 +7,79 @@ import type { Lokasi } from "@/lib/database.types";
 import { useProtectedAction } from "@/hooks/use-protected-action";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
-type Props = { kontraktorId: string; kontraktorNama: string };
+type Props = {
+  kontraktorId: string;
+  kontraktorNama: string;
+  initialRows?: Lokasi[];
+  initialError?: string | null;
+};
 
 const empty = { alamat: "" };
 
-export function LokasiManager({ kontraktorId, kontraktorNama }: Props) {
+async function withTimeout<T>(promise: PromiseLike<T>, ms: number, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      Promise.resolve(promise),
+      new Promise<T>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`${label} timeout setelah ${ms}ms`)), ms);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+export function LokasiManager({
+  kontraktorId,
+  kontraktorNama,
+  initialRows = [],
+  initialError = null,
+}: Props) {
   const supabase = useMemo(() => createSupabaseBrowserClient(), []);
   const runProtected = useProtectedAction();
-  const [rows, setRows] = useState<Lokasi[]>([]);
+  const [rows, setRows] = useState<Lokasi[]>(initialRows);
   const [form, setForm] = useState(empty);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(initialRows.length === 0 && !initialError);
+  const [error, setError] = useState<string | null>(initialError);
   const [success, setSuccess] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const { data, error: err } = await supabase
-      .from("lokasi")
-      .select("*")
-      .eq("kontraktor_id", kontraktorId)
-      .order("created_at", { ascending: false });
+    try {
+      const { data, error: err } = await withTimeout(
+        supabase
+          .from("lokasi")
+          .select("*")
+          .eq("kontraktor_id", kontraktorId)
+          .order("created_at", { ascending: false }),
+        10000,
+        "Load alamat proyek",
+      );
 
-    if (err) {
-      setError(err.message);
-      return;
+      if (err) {
+        setError(err.message);
+        return;
+      }
+      setError(null);
+      setRows(data ?? []);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Gagal memuat alamat proyek");
+    } finally {
+      setLoading(false);
     }
-    setError(null);
-    setRows(data ?? []);
   }, [supabase, kontraktorId]);
 
   useEffect(() => {
-    load().finally(() => setLoading(false));
+    void load();
     const channel = supabase
       .channel(`lokasi-${kontraktorId}`)
-      .on("postgres_changes", { event: "*", schema: "public", table: "lokasi" }, load)
+      .on("postgres_changes", { event: "*", schema: "public", table: "lokasi" }, () => {
+        void load();
+      })
       .subscribe();
     return () => {
-      supabase.removeChannel(channel);
+      void supabase.removeChannel(channel);
     };
   }, [supabase, kontraktorId, load]);
 
@@ -53,24 +89,37 @@ export function LokasiManager({ kontraktorId, kontraktorNama }: Props) {
     if (!alamat) return;
 
     const save = async () => {
-      const nama = `${kontraktorNama} — Proyek ${rows.length + (editingId ? 0 : 1)}`;
-      const payload = { alamat, kontraktor_id: kontraktorId };
+      try {
+        const nama = `${kontraktorNama} — Proyek ${rows.length + (editingId ? 0 : 1)}`;
+        const payload = { alamat, kontraktor_id: kontraktorId };
 
-      const result = editingId
-        ? await supabase.from("lokasi").update({ alamat }).eq("id", editingId)
-        : await supabase.from("lokasi").insert({ ...payload, nama });
+        const result = editingId
+          ? await withTimeout(
+              supabase.from("lokasi").update({ alamat }).eq("id", editingId),
+              10000,
+              "Update alamat",
+            )
+          : await withTimeout(
+              supabase.from("lokasi").insert({ ...payload, nama }),
+              10000,
+              "Tambah alamat",
+            );
 
-      if (result.error) {
+        if (result.error) {
+          setSuccess(null);
+          setError(result.error.message);
+          return;
+        }
+
+        setError(null);
+        setSuccess(editingId ? "Alamat proyek diperbarui." : "Alamat proyek ditambahkan.");
+        setForm(empty);
+        setEditingId(null);
+        await load();
+      } catch (err) {
         setSuccess(null);
-        setError(result.error.message);
-        return;
+        setError(err instanceof Error ? err.message : "Gagal menyimpan alamat proyek");
       }
-
-      setError(null);
-      setSuccess(editingId ? "Alamat proyek diperbarui." : "Alamat proyek ditambahkan.");
-      setForm(empty);
-      setEditingId(null);
-      await load();
     };
 
     if (editingId) {
@@ -84,9 +133,20 @@ export function LokasiManager({ kontraktorId, kontraktorNama }: Props) {
   function remove(row: Lokasi) {
     runProtected(async () => {
       if (!confirm("Hapus alamat proyek ini?")) return;
-      const { error: err } = await supabase.from("lokasi").delete().eq("id", row.id);
-      if (err) setError(err.message);
-      else await load();
+      try {
+        const { error: err } = await withTimeout(
+          supabase.from("lokasi").delete().eq("id", row.id),
+          10000,
+          "Hapus alamat",
+        );
+        if (err) setError(err.message);
+        else {
+          setError(null);
+          await load();
+        }
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Gagal menghapus alamat proyek");
+      }
     });
   }
 
@@ -175,7 +235,7 @@ export function LokasiManager({ kontraktorId, kontraktorNama }: Props) {
                         href={`/proyek/${row.id}`}
                         className="rounded-lg border px-3 py-1 text-xs font-medium"
                       >
-                        List Pekerjaan
+                        Penawaran
                       </Link>
                       <button
                         type="button"

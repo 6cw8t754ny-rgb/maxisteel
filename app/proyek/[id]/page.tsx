@@ -1,7 +1,13 @@
 import { notFound } from "next/navigation";
 
 import { AppShell } from "@/components/app-shell";
-import { PekerjaanListManager } from "@/components/pekerjaan/pekerjaan-list-manager";
+import { PenawaranListManager } from "@/components/penawaran/penawaran-list-manager";
+import type { PembayaranPenawaran } from "@/lib/database.types";
+import {
+  persentaseGabunganKeuanganPekerjaan,
+  rataRataProgressPekerjaan,
+  ringkasanKeuanganPenawaran,
+} from "@/lib/penawaran";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 type Props = { params: Promise<{ id: string }> };
@@ -24,16 +30,65 @@ export default async function ProyekPage({ params }: Props) {
     .eq("id", lokasi.kontraktor_id)
     .maybeSingle();
 
+  const { data: penawaran, error } = await supabase
+    .from("penawaran")
+    .select("*")
+    .eq("lokasi_id", lokasi.id)
+    .order("tanggal", { ascending: false })
+    .order("created_at", { ascending: false });
+
+  const rows = penawaran ?? [];
+  const progressEntries = await Promise.all(
+    rows.map(async (row) => {
+      const [payRes, pkRes] = await Promise.all([
+        supabase
+          .from("pembayaran_penawaran")
+          .select("jenis, jumlah")
+          .eq("penawaran_id", row.id),
+        supabase.from("pekerjaan").select("persentase_total").eq("penawaran_id", row.id),
+      ]);
+
+      const pembayaran = (payRes.data ?? []) as Pick<PembayaranPenawaran, "jenis" | "jumlah">[];
+      const ringkasan = ringkasanKeuanganPenawaran(row, pembayaran as PembayaranPenawaran[]);
+      const pekerjaan = pkRes.data ?? [];
+      const pctPekerjaan = rataRataProgressPekerjaan(pekerjaan);
+
+      return [
+        row.id,
+        {
+          pctDp: ringkasan.pctDp,
+          pctCicilan: ringkasan.pctCicilan,
+          pctPelunasan: ringkasan.pctPelunasan,
+          pctTotalBayar: ringkasan.pctTotalBayar,
+          pctPekerjaan,
+          pctGabungan: persentaseGabunganKeuanganPekerjaan(
+            ringkasan.pctTotalBayar,
+            pctPekerjaan,
+          ),
+          itemCount: pekerjaan.length,
+        },
+      ] as const;
+    }),
+  );
+
+  const progressMap = Object.fromEntries(progressEntries);
+
   return (
     <AppShell
-      title="List Pekerjaan"
-      description="Kelola daftar pekerjaan untuk proyek ini."
+      title="Penawaran Proyek"
+      description="Kelola penawaran; tiap penawaran punya item pekerjaan, DP, invoice, dan surat jalan."
     >
-      <PekerjaanListManager
+      <PenawaranListManager
         lokasiId={lokasi.id}
         alamatProyek={lokasi.alamat}
         kontraktorNama={kontraktor?.nama ?? "Kontraktor"}
         kontraktorId={lokasi.kontraktor_id}
+        initialList={rows}
+        initialItemCount={Object.fromEntries(
+          Object.entries(progressMap).map(([pid, snap]) => [pid, snap.itemCount]),
+        )}
+        initialProgress={progressMap}
+        initialError={error?.message ?? null}
       />
     </AppShell>
   );

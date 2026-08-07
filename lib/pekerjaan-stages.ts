@@ -1,11 +1,15 @@
-import { persentaseDariStatus, type StatusTahap, type TahapPekerjaan, type TipePekerjaan, labelTahap, tahapBerikutnya } from "@/lib/workflow";
-import type { createSupabaseBrowserClient } from "@/lib/supabase/client";
+import type { SupabaseClient } from "@supabase/supabase-js";
 
-type Supabase = ReturnType<typeof createSupabaseBrowserClient>;
+import type { Database } from "@/lib/database.types";
+import { persentaseDariStatus, type StatusTahap, type TahapPekerjaan, type TipePekerjaan, type TipePerakitan, labelTahap, tahapBerikutnya } from "@/lib/workflow";
+
+type Supabase = SupabaseClient<Database>;
 
 export type StageInfo = {
   id: string;
   status: StatusTahap;
+  /** Hanya untuk tahap perakitan. */
+  tipe?: TipePerakitan;
 };
 
 export type PekerjaanStages = {
@@ -84,14 +88,16 @@ export async function loadStagesForPekerjaan(
 
   const [gk, pr, pm, fn] = await Promise.all([
     supabase.from("gambar_kerja").select("id, status").eq("pekerjaan_id", pekerjaanId).maybeSingle(),
-    supabase.from("perakitan").select("id, status").eq("pekerjaan_id", pekerjaanId).maybeSingle(),
+    supabase.from("perakitan").select("id, status, tipe").eq("pekerjaan_id", pekerjaanId).maybeSingle(),
     supabase.from("pemasangan").select("id, status").eq("pekerjaan_id", pekerjaanId).maybeSingle(),
     supabase.from("finishing").select("id, status").eq("pekerjaan_id", pekerjaanId).maybeSingle(),
   ]);
 
   return {
     gambarKerja: gk.data ? { id: gk.data.id, status: gk.data.status } : undefined,
-    perakitan: pr.data ? { id: pr.data.id, status: pr.data.status } : undefined,
+    perakitan: pr.data
+      ? { id: pr.data.id, status: pr.data.status, tipe: pr.data.tipe }
+      : undefined,
     pemasangan: pm.data ? { id: pm.data.id, status: pm.data.status } : undefined,
     finishing: fn.data ? { id: fn.data.id, status: fn.data.status } : undefined,
   };

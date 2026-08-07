@@ -7,55 +7,95 @@ import type { Kontraktor } from "@/lib/database.types";
 import { useProtectedAction } from "@/hooks/use-protected-action";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
-type KontraktorRow = Kontraktor & { lokasi_count: number };
+export type KontraktorRow = Kontraktor & { lokasi_count: number };
+
+type Props = {
+  initialRows?: KontraktorRow[];
+  initialError?: string | null;
+};
 
 const empty = { nama: "" };
 
-export function KontraktorManager() {
+async function withTimeout<T>(promise: PromiseLike<T>, ms: number, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      Promise.resolve(promise),
+      new Promise<T>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`${label} timeout setelah ${ms}ms`)), ms);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+export function KontraktorManager({
+  initialRows = [],
+  initialError = null,
+}: Props) {
   const supabase = useMemo(() => createSupabaseBrowserClient(), []);
   const runProtected = useProtectedAction();
-  const [rows, setRows] = useState<KontraktorRow[]>([]);
+  const [rows, setRows] = useState<KontraktorRow[]>(initialRows);
   const [form, setForm] = useState(empty);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(initialRows.length === 0 && !initialError);
+  const [error, setError] = useState<string | null>(initialError);
   const [success, setSuccess] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const { data, error: err } = await supabase
-      .from("kontraktor")
-      .select("*")
-      .order("created_at", { ascending: false });
+    try {
+      const { data, error: err } = await withTimeout(
+        supabase.from("kontraktor").select("*").order("created_at", { ascending: false }),
+        10000,
+        "Load kontraktor",
+      );
 
-    if (err) {
-      setError(err.message);
-      return;
+      if (err) {
+        setError(err.message);
+        return;
+      }
+
+      const kontraktorList = data ?? [];
+      const withCounts = await withTimeout(
+        Promise.all(
+          kontraktorList.map(async (row) => {
+            const { count } = await supabase
+              .from("lokasi")
+              .select("id", { count: "exact", head: true })
+              .eq("kontraktor_id", row.id);
+            return { ...row, lokasi_count: count ?? 0 };
+          }),
+        ),
+        10000,
+        "Load jumlah lokasi",
+      );
+
+      setError(null);
+      setRows(withCounts);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Gagal memuat kontraktor");
+    } finally {
+      setLoading(false);
     }
-
-    const kontraktorList = data ?? [];
-    const withCounts = await Promise.all(
-      kontraktorList.map(async (row) => {
-        const { count } = await supabase
-          .from("lokasi")
-          .select("id", { count: "exact", head: true })
-          .eq("kontraktor_id", row.id);
-        return { ...row, lokasi_count: count ?? 0 };
-      }),
-    );
-
-    setError(null);
-    setRows(withCounts);
   }, [supabase]);
 
   useEffect(() => {
-    load().finally(() => setLoading(false));
+    // Refresh di background; data awal sudah dari server.
+    void load();
+
     const channel = supabase
       .channel("kontraktor-rt")
-      .on("postgres_changes", { event: "*", schema: "public", table: "kontraktor" }, load)
-      .on("postgres_changes", { event: "*", schema: "public", table: "lokasi" }, load)
+      .on("postgres_changes", { event: "*", schema: "public", table: "kontraktor" }, () => {
+        void load();
+      })
+      .on("postgres_changes", { event: "*", schema: "public", table: "lokasi" }, () => {
+        void load();
+      })
       .subscribe();
+
     return () => {
-      supabase.removeChannel(channel);
+      void supabase.removeChannel(channel);
     };
   }, [supabase, load]);
 
@@ -65,23 +105,36 @@ export function KontraktorManager() {
     if (!nama) return;
 
     const save = async () => {
-      const result = editingId
-        ? await supabase.from("kontraktor").update({ nama }).eq("id", editingId)
-        : await supabase.from("kontraktor").insert({ nama });
+      try {
+        const result = editingId
+          ? await withTimeout(
+              supabase.from("kontraktor").update({ nama }).eq("id", editingId),
+              10000,
+              "Update kontraktor",
+            )
+          : await withTimeout(
+              supabase.from("kontraktor").insert({ nama }),
+              10000,
+              "Tambah kontraktor",
+            );
 
-      if (result.error) {
+        if (result.error) {
+          setSuccess(null);
+          setError(result.error.message);
+          return;
+        }
+
+        setError(null);
+        setSuccess(
+          editingId ? "Nama kontraktor diperbarui." : "Kontraktor baru ditambahkan.",
+        );
+        setForm(empty);
+        setEditingId(null);
+        await load();
+      } catch (err) {
         setSuccess(null);
-        setError(result.error.message);
-        return;
+        setError(err instanceof Error ? err.message : "Gagal menyimpan kontraktor");
       }
-
-      setError(null);
-      setSuccess(
-        editingId ? "Nama kontraktor diperbarui." : "Kontraktor baru ditambahkan.",
-      );
-      setForm(empty);
-      setEditingId(null);
-      await load();
     };
 
     if (editingId) {
@@ -95,11 +148,23 @@ export function KontraktorManager() {
   function remove(row: KontraktorRow) {
     runProtected(async () => {
       if (!confirm(`Hapus kontraktor "${row.nama}" beserta semua lokasi proyeknya?`)) return;
-      const { error: err } = await supabase.from("kontraktor").delete().eq("id", row.id);
-      if (err) setError(err.message);
-      if (editingId === row.id) {
-        setEditingId(null);
-        setForm(empty);
+      try {
+        const { error: err } = await withTimeout(
+          supabase.from("kontraktor").delete().eq("id", row.id),
+          10000,
+          "Hapus kontraktor",
+        );
+        if (err) setError(err.message);
+        else {
+          setError(null);
+          await load();
+        }
+        if (editingId === row.id) {
+          setEditingId(null);
+          setForm(empty);
+        }
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Gagal menghapus kontraktor");
       }
     });
   }
