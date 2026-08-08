@@ -7,13 +7,27 @@ import { CatDasarBahanPicker } from "@/components/pekerjaan/cat-dasar-bahan-pick
 import { DownpaymentPicker } from "@/components/pekerjaan/downpayment-picker";
 import { InvoicePicker } from "@/components/pekerjaan/invoice-picker";
 import { KetersediaanBahanPicker } from "@/components/pekerjaan/ketersediaan-bahan-picker";
+import { ModalPekerjaanPanel } from "@/components/pekerjaan/modal-pekerjaan-panel";
 import { PelunasanPembayaranPicker } from "@/components/pekerjaan/pelunasan-pembayaran-picker";
 import { PerakitanTipePicker } from "@/components/pekerjaan/perakitan-tipe-picker";
 import { StageStatusPicker } from "@/components/pekerjaan/stage-status-picker";
 import { ProgressBar } from "@/components/ui/progress-bar";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { useProtectedAction } from "@/hooks/use-protected-action";
-import type { InvoicePenawaran, Pekerjaan, PembayaranPenawaran, Penawaran } from "@/lib/database.types";
+import type {
+  BiayaBahanPekerjaan,
+  InvoicePenawaran,
+  OngkosTukangPekerjaan,
+  Pekerjaan,
+  PembayaranPenawaran,
+  Penawaran,
+} from "@/lib/database.types";
+import {
+  groupByPekerjaanId,
+  hitungModalItem,
+  sumModalAktual,
+  sumModalEstimasi,
+} from "@/lib/modal";
 import {
   loadStagesForPekerjaan,
   type PekerjaanStages,
@@ -75,6 +89,8 @@ type Props = {
   } | null;
   /** Progress rata-rata yang sama dengan bar di tiap item list. */
   onProgressChange?: (info: { percent: number; count: number }) => void;
+  /** Total modal aktual / estimasi semua item di list. */
+  onModalChange?: (info: { modalAktual: number; modalEstimasi: number }) => void;
 };
 
 const emptyForm = { nama: "", tipe: "jasa" as TipePekerjaan };
@@ -97,12 +113,19 @@ export function PekerjaanListManager({
   initialStagesByPekerjaan = {},
   initialPenawaranFinance = null,
   onProgressChange,
+  onModalChange,
 }: Props) {
   const supabase = useMemo(() => createSupabaseBrowserClient(), []);
   const runProtected = useProtectedAction();
   const [pekerjaan, setPekerjaan] = useState<Pekerjaan[]>(initialPekerjaan);
   const [stagesByPekerjaan, setStagesByPekerjaan] =
     useState<Record<string, PekerjaanStages>>(initialStagesByPekerjaan);
+  const [bahanByPekerjaan, setBahanByPekerjaan] = useState<
+    Record<string, BiayaBahanPekerjaan[]>
+  >({});
+  const [ongkosByPekerjaan, setOngkosByPekerjaan] = useState<
+    Record<string, OngkosTukangPekerjaan[]>
+  >({});
   const [penawaranFinance, setPenawaranFinance] = useState<{
     penawaran: Penawaran;
     pembayaran: PembayaranPenawaran[];
@@ -162,6 +185,26 @@ export function PekerjaanListManager({
         ] as const),
       );
       setStagesByPekerjaan(Object.fromEntries(stageEntries));
+
+      const ids = list.map((item) => item.id);
+      if (ids.length === 0) {
+        setBahanByPekerjaan({});
+        setOngkosByPekerjaan({});
+      } else {
+        const [bahanRes, ongkosRes] = await Promise.all([
+          supabase.from("biaya_bahan_pekerjaan").select("*").in("pekerjaan_id", ids),
+          supabase.from("ongkos_tukang_pekerjaan").select("*").in("pekerjaan_id", ids),
+        ]);
+        // Tabel belum ada di DB: jangan blokir list pekerjaan
+        if (bahanRes.error && !isMissingRelationError(bahanRes.error.message)) {
+          setError(bahanRes.error.message);
+        }
+        if (ongkosRes.error && !isMissingRelationError(ongkosRes.error.message)) {
+          setError(ongkosRes.error.message);
+        }
+        setBahanByPekerjaan(groupByPekerjaanId(bahanRes.data ?? []));
+        setOngkosByPekerjaan(groupByPekerjaanId(ongkosRes.data ?? []));
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Gagal memuat pekerjaan");
     } finally {
@@ -200,6 +243,20 @@ export function PekerjaanListManager({
       .on("postgres_changes", { event: "*", schema: "public", table: "penawaran" }, () => {
         void load();
       })
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "biaya_bahan_pekerjaan" },
+        () => {
+          void load();
+        },
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "ongkos_tukang_pekerjaan" },
+        () => {
+          void load();
+        },
+      )
       .subscribe();
     return () => {
       void supabase.removeChannel(ch);
@@ -244,6 +301,20 @@ export function PekerjaanListManager({
   useEffect(() => {
     onProgressChange?.(progressSummary);
   }, [progressSummary, onProgressChange]);
+
+  const modalSummary = useMemo(() => {
+    const items = pekerjaan.map((item) =>
+      hitungModalItem(bahanByPekerjaan[item.id] ?? [], ongkosByPekerjaan[item.id] ?? []),
+    );
+    return {
+      modalAktual: sumModalAktual(items),
+      modalEstimasi: sumModalEstimasi(items),
+    };
+  }, [pekerjaan, bahanByPekerjaan, ongkosByPekerjaan]);
+
+  useEffect(() => {
+    onModalChange?.(modalSummary);
+  }, [modalSummary, onModalChange]);
 
   async function ensureDownpayment() {
     const { data: existing } = await supabase
@@ -696,6 +767,14 @@ export function PekerjaanListManager({
                       </div>
 
                       <div className="mt-4 space-y-3 border-t border-slate-100 pt-4">
+                        <ModalPekerjaanPanel
+                          pekerjaanId={item.id}
+                          bahan={bahanByPekerjaan[item.id] ?? []}
+                          ongkos={ongkosByPekerjaan[item.id] ?? []}
+                          onChange={() => void load()}
+                          onError={setError}
+                        />
+
                         {usePenawaranKeuangan ? (
                           <div className="rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 text-xs text-black">
                             DP / Invoice / Pelunasan mengikuti penawaran induk (kelola di bagian
@@ -901,5 +980,14 @@ function StageRow({
       </div>
       <StageStatusPicker value={status} onChange={onChange} compact />
     </div>
+  );
+}
+
+function isMissingRelationError(message: string) {
+  const m = message.toLowerCase();
+  return (
+    m.includes("does not exist") ||
+    m.includes("could not find the table") ||
+    m.includes("schema cache")
   );
 }

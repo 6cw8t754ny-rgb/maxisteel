@@ -3,14 +3,33 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import type { Lokasi } from "@/lib/database.types";
+import type {
+  BiayaBahanPekerjaan,
+  Lokasi,
+  OngkosTukangPekerjaan,
+  PembayaranPenawaran,
+  Penawaran,
+} from "@/lib/database.types";
 import { useProtectedAction } from "@/hooks/use-protected-action";
+import { formatCurrency } from "@/lib/format";
+import {
+  groupByPekerjaanId,
+  hitungModalItem,
+  sumModalAktual,
+} from "@/lib/modal";
+import {
+  persentaseGabunganKeuanganPekerjaan,
+  rataRataPersentase,
+  rataRataProgressPekerjaan,
+  ringkasanKeuanganPenawaran,
+} from "@/lib/penawaran";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 type Props = {
   kontraktorId: string;
   kontraktorNama: string;
   initialRows?: Lokasi[];
+  initialProgress?: Record<string, number>;
   initialError?: string | null;
 };
 
@@ -30,20 +49,149 @@ async function withTimeout<T>(promise: PromiseLike<T>, ms: number, label: string
   }
 }
 
+function isMissingRelationError(message: string) {
+  const m = message.toLowerCase();
+  return (
+    m.includes("does not exist") ||
+    m.includes("could not find the table") ||
+    m.includes("schema cache")
+  );
+}
+
 export function LokasiManager({
   kontraktorId,
   kontraktorNama,
   initialRows = [],
+  initialProgress = {},
   initialError = null,
 }: Props) {
   const supabase = useMemo(() => createSupabaseBrowserClient(), []);
   const runProtected = useProtectedAction();
   const [rows, setRows] = useState<Lokasi[]>(initialRows);
+  const [progressByLokasi, setProgressByLokasi] =
+    useState<Record<string, number>>(initialProgress);
+  const [modalByLokasi, setModalByLokasi] = useState<Record<string, number>>({});
   const [form, setForm] = useState(empty);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [loading, setLoading] = useState(initialRows.length === 0 && !initialError);
   const [error, setError] = useState<string | null>(initialError);
   const [success, setSuccess] = useState<string | null>(null);
+
+  const loadProgressForRows = useCallback(
+    async (lokasiRows: Lokasi[]) => {
+      if (lokasiRows.length === 0) {
+        setProgressByLokasi({});
+        setModalByLokasi({});
+        return;
+      }
+
+      const entries = await withTimeout(
+        Promise.all(
+          lokasiRows.map(async (lokasi) => {
+            const { data: penawaranRows } = await supabase
+              .from("penawaran")
+              .select("*")
+              .eq("lokasi_id", lokasi.id);
+
+            const list = (penawaranRows ?? []) as Penawaran[];
+            if (list.length === 0) {
+              return {
+                id: lokasi.id,
+                progress: 0,
+                modal: 0,
+              };
+            }
+
+            const penawaranIds = list.map((pn) => pn.id);
+
+            const [gabunganList, pekerjaanRes] = await Promise.all([
+              Promise.all(
+                list.map(async (pn) => {
+                  const [payRes, pkRes] = await Promise.all([
+                    supabase
+                      .from("pembayaran_penawaran")
+                      .select("jenis, jumlah")
+                      .eq("penawaran_id", pn.id),
+                    supabase
+                      .from("pekerjaan")
+                      .select("persentase_total")
+                      .eq("penawaran_id", pn.id),
+                  ]);
+
+                  const pembayaran = (payRes.data ?? []) as Pick<
+                    PembayaranPenawaran,
+                    "jenis" | "jumlah"
+                  >[];
+                  const ringkasan = ringkasanKeuanganPenawaran(
+                    pn,
+                    pembayaran as PembayaranPenawaran[],
+                  );
+                  const pctPekerjaan = rataRataProgressPekerjaan(pkRes.data ?? []);
+                  return persentaseGabunganKeuanganPekerjaan(
+                    ringkasan.pctTotalBayar,
+                    pctPekerjaan,
+                  );
+                }),
+              ),
+              supabase
+                .from("pekerjaan")
+                .select("id")
+                .in("penawaran_id", penawaranIds),
+            ]);
+
+            const pekerjaanIds = (pekerjaanRes.data ?? []).map((p) => p.id as string);
+            let modal = 0;
+            if (pekerjaanIds.length > 0) {
+              const [bahanRes, ongkosRes] = await Promise.all([
+                supabase
+                  .from("biaya_bahan_pekerjaan")
+                  .select("pekerjaan_id, qty, harga_rencana, harga_beli, status")
+                  .in("pekerjaan_id", pekerjaanIds),
+                supabase
+                  .from("ongkos_tukang_pekerjaan")
+                  .select("pekerjaan_id, jumlah")
+                  .in("pekerjaan_id", pekerjaanIds),
+              ]);
+
+              if (
+                (!bahanRes.error || isMissingRelationError(bahanRes.error.message)) &&
+                (!ongkosRes.error || isMissingRelationError(ongkosRes.error.message))
+              ) {
+                const bahanBy = groupByPekerjaanId(
+                  (bahanRes.data ?? []) as Pick<
+                    BiayaBahanPekerjaan,
+                    "pekerjaan_id" | "qty" | "harga_rencana" | "harga_beli" | "status"
+                  >[],
+                );
+                const ongkosBy = groupByPekerjaanId(
+                  (ongkosRes.data ?? []) as Pick<
+                    OngkosTukangPekerjaan,
+                    "pekerjaan_id" | "jumlah"
+                  >[],
+                );
+                const items = pekerjaanIds.map((id) =>
+                  hitungModalItem(bahanBy[id] ?? [], ongkosBy[id] ?? []),
+                );
+                modal = sumModalAktual(items);
+              }
+            }
+
+            return {
+              id: lokasi.id,
+              progress: rataRataPersentase(gabunganList),
+              modal,
+            };
+          }),
+        ),
+        20000,
+        "Load progress proyek",
+      );
+
+      setProgressByLokasi(Object.fromEntries(entries.map((e) => [e.id, e.progress])));
+      setModalByLokasi(Object.fromEntries(entries.map((e) => [e.id, e.modal])));
+    },
+    [supabase],
+  );
 
   const load = useCallback(async () => {
     try {
@@ -62,13 +210,15 @@ export function LokasiManager({
         return;
       }
       setError(null);
-      setRows(data ?? []);
+      const nextRows = data ?? [];
+      setRows(nextRows);
+      await loadProgressForRows(nextRows);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Gagal memuat alamat proyek");
     } finally {
       setLoading(false);
     }
-  }, [supabase, kontraktorId]);
+  }, [supabase, kontraktorId, loadProgressForRows]);
 
   useEffect(() => {
     void load();
@@ -77,6 +227,29 @@ export function LokasiManager({
       .on("postgres_changes", { event: "*", schema: "public", table: "lokasi" }, () => {
         void load();
       })
+      .on("postgres_changes", { event: "*", schema: "public", table: "penawaran" }, () => {
+        void load();
+      })
+      .on("postgres_changes", { event: "*", schema: "public", table: "pembayaran_penawaran" }, () => {
+        void load();
+      })
+      .on("postgres_changes", { event: "*", schema: "public", table: "pekerjaan" }, () => {
+        void load();
+      })
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "biaya_bahan_pekerjaan" },
+        () => {
+          void load();
+        },
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "ongkos_tukang_pekerjaan" },
+        () => {
+          void load();
+        },
+      )
       .subscribe();
     return () => {
       void supabase.removeChannel(channel);
@@ -122,15 +295,11 @@ export function LokasiManager({
       }
     };
 
-    if (editingId) {
-      runProtected(save);
-      return;
-    }
-
-    await save();
+    if (editingId) runProtected(save);
+    else void save();
   }
 
-  function remove(row: Lokasi) {
+  async function remove(row: Lokasi) {
     runProtected(async () => {
       if (!confirm("Hapus alamat proyek ini?")) return;
       try {
@@ -139,11 +308,13 @@ export function LokasiManager({
           10000,
           "Hapus alamat",
         );
-        if (err) setError(err.message);
-        else {
-          setError(null);
-          await load();
+        if (err) {
+          setError(err.message);
+          return;
         }
+        setError(null);
+        setSuccess("Alamat proyek dihapus.");
+        await load();
       } catch (e) {
         setError(e instanceof Error ? e.message : "Gagal menghapus alamat proyek");
       }
@@ -152,43 +323,46 @@ export function LokasiManager({
 
   return (
     <div className="space-y-6">
-      <div className="rounded-2xl border border-slate-200 bg-slate-50 px-5 py-4">
-        <p className="text-sm text-black">Kontraktor</p>
-        <p className="text-xl font-semibold text-black">{kontraktorNama}</p>
+      <div className="rounded-2xl border bg-white p-6 shadow-sm">
+        <h2 className="text-xl font-semibold text-black">{kontraktorNama}</h2>
         <p className="mt-1 text-sm text-black">
           Satu nama kontraktor dapat memiliki beberapa alamat proyek.
         </p>
       </div>
 
-      <div className="grid gap-6 xl:grid-cols-[340px_1fr]">
+      {error ? (
+        <p className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-black">
+          {error}
+        </p>
+      ) : null}
+      {success ? (
+        <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-black">
+          {success}
+        </p>
+      ) : null}
+
+      <div className="grid gap-6 lg:grid-cols-2">
         <section className="rounded-2xl border bg-white p-6 shadow-sm">
-          <h2 className="font-semibold">
-            {editingId ? "Edit Alamat Proyek" : "Tambah Alamat Proyek"}
+          <h2 className="font-semibold text-black">
+            {editingId ? "Edit alamat proyek" : "Tambah alamat proyek"}
           </h2>
           <form className="mt-4 space-y-3" onSubmit={submit}>
-            {error ? (
-              <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-black">
-                {error}
-              </p>
-            ) : null}
-            {success ? (
-              <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-black">
-                {success}
-              </p>
-            ) : null}
-            <label className="block text-sm font-medium">
-              Alamat Proyek
-              <textarea
-                rows={3}
+            <label className="block text-sm font-medium text-black">
+              Alamat proyek
+              <input
+                required
                 className="mt-1 w-full rounded-xl border px-3 py-2 text-sm"
                 value={form.alamat}
-                placeholder="Jl. Industri No. 12, Jakarta Selatan"
+                placeholder="Contoh: Jl. Melati No. 12, Bandung"
                 onChange={(e) => setForm({ alamat: e.target.value })}
               />
             </label>
-            <div className="flex gap-2">
-              <button type="submit" className="rounded-xl bg-slate-200 px-4 py-2 text-sm text-black border border-slate-900">
-                {editingId ? "Simpan" : "Tambah Alamat"}
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="submit"
+                className="rounded-xl border border-slate-900 bg-slate-200 px-4 py-2 text-sm text-black"
+              >
+                {editingId ? "Simpan perubahan" : "Tambah"}
               </button>
               {editingId ? (
                 <button
@@ -206,62 +380,77 @@ export function LokasiManager({
           </form>
         </section>
 
-        <section className="rounded-2xl border bg-white shadow-sm">
-          <div className="border-b px-6 py-4">
-            <h2 className="font-semibold">Alamat Proyek ({rows.length})</h2>
-          </div>
-          <div className="p-6">
-            {loading ? (
+        <section className="space-y-3">
+          {loading ? (
+            <div className="rounded-2xl border bg-white p-6 shadow-sm">
               <p className="text-sm text-black">Memuat...</p>
-            ) : rows.length === 0 ? (
+            </div>
+          ) : rows.length === 0 ? (
+            <div className="rounded-2xl border bg-white p-6 shadow-sm">
               <p className="text-sm text-black">
                 Belum ada alamat proyek. Tambahkan alamat pertama di form sebelah kiri.
               </p>
-            ) : (
-              <ul className="space-y-3">
-                {rows.map((row, index) => (
-                  <li
-                    key={row.id}
-                    className="flex flex-wrap items-start justify-between gap-3 rounded-xl border p-4"
-                  >
-                    <div>
-                      <p className="text-xs font-medium uppercase tracking-wide text-black">
-                        Proyek {index + 1}
+            </div>
+          ) : (
+            rows.map((row) => {
+              const pct = progressByLokasi[row.id] ?? 0;
+              const modal = modalByLokasi[row.id] ?? 0;
+              return (
+                <article
+                  key={row.id}
+                  className="overflow-hidden rounded-2xl border bg-white shadow-sm"
+                >
+                  <div className="flex items-center justify-between gap-4 border-b px-6 py-4">
+                    <div className="min-w-0">
+                      <h2 className="truncate text-lg font-semibold text-black">
+                        {row.alamat}
+                      </h2>
+                      <p className="mt-1 text-xs text-slate-600">
+                        Modal proyek{" "}
+                        <span className="font-semibold tabular-nums text-black">
+                          {formatCurrency(modal)}
+                        </span>
                       </p>
-                      <p className="mt-1 font-medium text-black">{row.alamat}</p>
                     </div>
-                    <div className="flex gap-2">
-                      <Link
-                        href={`/proyek/${row.id}`}
-                        className="rounded-lg border px-3 py-1 text-xs font-medium"
-                      >
-                        Penawaran
-                      </Link>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          runProtected(() => {
-                            setEditingId(row.id);
-                            setForm({ alamat: row.alamat });
-                          })
-                        }
-                        className="rounded-lg border px-3 py-1 text-xs"
-                      >
-                        Edit
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => remove(row)}
-                        className="rounded-lg border border-rose-200 px-3 py-1 text-xs text-black"
-                      >
-                        Hapus
-                      </button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
+                    <p
+                      className={`shrink-0 text-3xl font-semibold tabular-nums leading-none sm:text-4xl ${
+                        pct >= 100 ? "text-green-600" : "text-red-600"
+                      }`}
+                    >
+                      {pct}%
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2 p-4">
+                    <Link
+                      href={`/proyek/${row.id}`}
+                      className="rounded-lg border px-3 py-1 text-xs font-medium"
+                    >
+                      Penawaran
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        runProtected(() => {
+                          setEditingId(row.id);
+                          setForm({ alamat: row.alamat });
+                        })
+                      }
+                      className="rounded-lg border px-3 py-1 text-xs"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => remove(row)}
+                      className="rounded-lg border border-rose-200 px-3 py-1 text-xs text-black"
+                    >
+                      Hapus
+                    </button>
+                  </div>
+                </article>
+              );
+            })
+          )}
         </section>
       </div>
     </div>

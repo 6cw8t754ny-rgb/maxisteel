@@ -108,6 +108,15 @@ Jalankan:
 - `scripts/apply-penawaran.sql` / `node scripts/apply-penawaran.mjs`
 - `scripts/apply-penawaran-progress.sql` / `node scripts/apply-penawaran-progress.mjs`
 
+### Modal (bahan + ongkos tukang)
+
+Per **item pekerjaan**, bukan progress:
+
+- `biaya_bahan_pekerjaan` — satu alur bahan dengan status `rencana` | `dibeli` (qty × harga)
+- `ongkos_tukang_pekerjaan` — uraian + jumlah Rp
+
+Rumus: `modal_aktual` = Σ(qty × harga_beli, status dibeli) + Σ ongkos; `modal_estimasi` = Σ(qty × harga_rencana) + Σ ongkos. Rollup ke penawaran lalu ke alamat proyek. Helper: `lib/modal.ts`. Apply: `node scripts/apply-biaya-modal.mjs`.
+
 ## Tabel database
 
-Lihat `supabase/migrations/00001_maxisteel_schema.sql` dan helper `lib/workflow.ts`.
+Lihat `supabase/migrations/00001_maxisteel_schema.sql`, `00030_biaya_modal_pekerjaan.sql`, dan helper `lib/workflow.ts` / `lib/modal.ts`.

@@ -13,6 +13,7 @@ import type {
   Penawaran,
 } from "@/lib/database.types";
 import { formatCurrency, formatDate, parseNumberId } from "@/lib/format";
+import { hitungMargin } from "@/lib/modal";
 import {
   labelJenisPembayaran,
   labelStatusDokumen,
@@ -57,6 +58,8 @@ export function PenawaranDetailManager({
   const [invoice, setInvoice] = useState<InvoicePenawaran | null>(initialInvoice);
   const [progressPekerjaan, setProgressPekerjaan] = useState(0);
   const [jumlahPekerjaan, setJumlahPekerjaan] = useState(initialPekerjaan.length);
+  const [modalAktual, setModalAktual] = useState(0);
+  const [modalEstimasi, setModalEstimasi] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
   const [payForm, setPayForm] = useState({
@@ -164,6 +167,19 @@ export function PenawaranDetailManager({
       setJumlahPekerjaan(info.count);
     },
     [],
+  );
+
+  const onPekerjaanModalChange = useCallback(
+    (info: { modalAktual: number; modalEstimasi: number }) => {
+      setModalAktual(info.modalAktual);
+      setModalEstimasi(info.modalEstimasi);
+    },
+    [],
+  );
+
+  const margin = useMemo(
+    () => hitungMargin(Number(penawaran.nilai_total), modalAktual),
+    [penawaran.nilai_total, modalAktual],
   );
 
   async function saveNilai(e: React.FormEvent) {
@@ -415,6 +431,29 @@ export function PenawaranDetailManager({
                 label={`Pekerjaan · ${jumlahPekerjaan} item`}
                 compact
               />
+            </div>
+            <div className="mt-2 border-t border-slate-200 pt-2">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <p className="text-xs font-medium text-slate-600">Modal aktual</p>
+                  <p className="mt-0.5 text-sm font-semibold tabular-nums text-black">
+                    {formatCurrency(modalAktual)}
+                  </p>
+                </div>
+                <div className="text-right">
+                  <p className="text-xs font-medium text-slate-600">Margin</p>
+                  <p
+                    className={`mt-0.5 text-sm font-semibold tabular-nums ${
+                      margin >= 0 ? "text-black" : "text-rose-700"
+                    }`}
+                  >
+                    {formatCurrency(margin)}
+                  </p>
+                </div>
+              </div>
+              <p className="mt-1 text-[11px] text-slate-500">
+                Estimasi {formatCurrency(modalEstimasi)} · Nilai jual − modal
+              </p>
             </div>
           </div>
           <div className="flex items-end">
@@ -670,6 +709,7 @@ export function PenawaranDetailManager({
             invoice: initialInvoice,
           }}
           onProgressChange={onPekerjaanProgressChange}
+          onModalChange={onPekerjaanModalChange}
         />
       </section>
     </div>

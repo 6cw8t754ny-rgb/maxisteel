@@ -64,6 +64,12 @@ export function persentaseGabunganKeuanganPekerjaan(
   return clampPersentase((Number(pctKeuangan) + Number(pctPekerjaan)) / 2);
 }
 
+/** Rata-rata beberapa persentase (mis. progress keseluruhan proyek dari tiap penawaran). */
+export function rataRataPersentase(values: number[]): number {
+  if (values.length === 0) return 0;
+  return clampPersentase(values.reduce((acc, v) => acc + Number(v || 0), 0) / values.length);
+}
+
 export function labelStatusDokumen(status: InvoicePenawaran["status"]) {
   return status === "terbit" ? "Terbit" : "Draft";
 }
