@@ -253,6 +253,7 @@ export type Database = {
           invoice: Database["public"]["Enums"]["opsi_invoice"];
           pelunasan_pembayaran: Database["public"]["Enums"]["pelunasan_pembayaran"];
           persentase_total: number;
+          harga_jual: number;
           created_at: string;
           updated_at: string;
         };
@@ -267,6 +268,7 @@ export type Database = {
           opsi_downpayment?: Database["public"]["Enums"]["opsi_downpayment"];
           invoice?: Database["public"]["Enums"]["opsi_invoice"];
           pelunasan_pembayaran?: Database["public"]["Enums"]["pelunasan_pembayaran"];
+          harga_jual?: number;
         };
         Update: {
           nama?: string;
@@ -278,6 +280,7 @@ export type Database = {
           opsi_downpayment?: Database["public"]["Enums"]["opsi_downpayment"];
           invoice?: Database["public"]["Enums"]["opsi_invoice"];
           pelunasan_pembayaran?: Database["public"]["Enums"]["pelunasan_pembayaran"];
+          harga_jual?: number;
         };
         Relationships: [];
       };
@@ -497,6 +500,7 @@ export type Database = {
           uraian: string;
           jumlah: number;
           keterangan: string;
+          status: Database["public"]["Enums"]["status_biaya_bahan"];
           created_at: string;
           updated_at: string;
         };
@@ -506,11 +510,13 @@ export type Database = {
           uraian?: string;
           jumlah?: number;
           keterangan?: string;
+          status?: Database["public"]["Enums"]["status_biaya_bahan"];
         };
         Update: {
           uraian?: string;
           jumlah?: number;
           keterangan?: string;
+          status?: Database["public"]["Enums"]["status_biaya_bahan"];
         };
         Relationships: [];
       };

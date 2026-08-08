@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import type { Pekerjaan, SuratJalan, SuratJalanItem } from "@/lib/database.types";
-import { formatDate } from "@/lib/format";
+import { formatDate, todayLocalISO } from "@/lib/format";
 import { labelStatusSuratJalan } from "@/lib/penawaran";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
@@ -26,7 +26,7 @@ export function SuratJalanPanel({
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState({
     nomor: "",
-    tanggal: new Date().toISOString().slice(0, 10),
+    tanggal: todayLocalISO(),
     pengirim: "",
     penerima: "",
     kendaraan: "",
@@ -103,7 +103,7 @@ export function SuratJalanPanel({
     }
     setForm({
       nomor: "",
-      tanggal: new Date().toISOString().slice(0, 10),
+      tanggal: todayLocalISO(),
       pengirim: "",
       penerima: "",
       kendaraan: "",

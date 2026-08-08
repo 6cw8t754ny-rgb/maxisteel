@@ -16,6 +16,7 @@ import {
   groupByPekerjaanId,
   hitungModalItem,
   sumModalAktual,
+  sumModalEstimasi,
 } from "@/lib/modal";
 import {
   persentaseGabunganKeuanganPekerjaan,
@@ -70,7 +71,9 @@ export function LokasiManager({
   const [rows, setRows] = useState<Lokasi[]>(initialRows);
   const [progressByLokasi, setProgressByLokasi] =
     useState<Record<string, number>>(initialProgress);
-  const [modalByLokasi, setModalByLokasi] = useState<Record<string, number>>({});
+  const [modalByLokasi, setModalByLokasi] = useState<
+    Record<string, { aktual: number; estimasi: number }>
+  >({});
   const [form, setForm] = useState(empty);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [loading, setLoading] = useState(initialRows.length === 0 && !initialError);
@@ -98,7 +101,8 @@ export function LokasiManager({
               return {
                 id: lokasi.id,
                 progress: 0,
-                modal: 0,
+                modalAktual: 0,
+                modalEstimasi: 0,
               };
             }
 
@@ -140,7 +144,8 @@ export function LokasiManager({
             ]);
 
             const pekerjaanIds = (pekerjaanRes.data ?? []).map((p) => p.id as string);
-            let modal = 0;
+            let modalAktual = 0;
+            let modalEstimasi = 0;
             if (pekerjaanIds.length > 0) {
               const [bahanRes, ongkosRes] = await Promise.all([
                 supabase
@@ -149,7 +154,7 @@ export function LokasiManager({
                   .in("pekerjaan_id", pekerjaanIds),
                 supabase
                   .from("ongkos_tukang_pekerjaan")
-                  .select("pekerjaan_id, jumlah")
+                  .select("pekerjaan_id, jumlah, status")
                   .in("pekerjaan_id", pekerjaanIds),
               ]);
 
@@ -166,20 +171,22 @@ export function LokasiManager({
                 const ongkosBy = groupByPekerjaanId(
                   (ongkosRes.data ?? []) as Pick<
                     OngkosTukangPekerjaan,
-                    "pekerjaan_id" | "jumlah"
+                    "pekerjaan_id" | "jumlah" | "status"
                   >[],
                 );
                 const items = pekerjaanIds.map((id) =>
                   hitungModalItem(bahanBy[id] ?? [], ongkosBy[id] ?? []),
                 );
-                modal = sumModalAktual(items);
+                modalAktual = sumModalAktual(items);
+                modalEstimasi = sumModalEstimasi(items);
               }
             }
 
             return {
               id: lokasi.id,
               progress: rataRataPersentase(gabunganList),
-              modal,
+              modalAktual,
+              modalEstimasi,
             };
           }),
         ),
@@ -188,7 +195,14 @@ export function LokasiManager({
       );
 
       setProgressByLokasi(Object.fromEntries(entries.map((e) => [e.id, e.progress])));
-      setModalByLokasi(Object.fromEntries(entries.map((e) => [e.id, e.modal])));
+      setModalByLokasi(
+        Object.fromEntries(
+          entries.map((e) => [
+            e.id,
+            { aktual: e.modalAktual, estimasi: e.modalEstimasi },
+          ]),
+        ),
+      );
     },
     [supabase],
   );
@@ -394,7 +408,7 @@ export function LokasiManager({
           ) : (
             rows.map((row) => {
               const pct = progressByLokasi[row.id] ?? 0;
-              const modal = modalByLokasi[row.id] ?? 0;
+              const modal = modalByLokasi[row.id] ?? { aktual: 0, estimasi: 0 };
               return (
                 <article
                   key={row.id}
@@ -406,9 +420,14 @@ export function LokasiManager({
                         {row.alamat}
                       </h2>
                       <p className="mt-1 text-xs text-slate-600">
-                        Modal proyek{" "}
+                        Modal aktual{" "}
                         <span className="font-semibold tabular-nums text-black">
-                          {formatCurrency(modal)}
+                          {formatCurrency(modal.aktual)}
+                        </span>
+                        {" · "}
+                        Modal RAB{" "}
+                        <span className="font-semibold tabular-nums text-black">
+                          {formatCurrency(modal.estimasi)}
                         </span>
                       </p>
                     </div>

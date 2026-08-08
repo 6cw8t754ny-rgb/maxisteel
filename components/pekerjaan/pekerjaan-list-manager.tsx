@@ -11,6 +11,7 @@ import { ModalPekerjaanPanel } from "@/components/pekerjaan/modal-pekerjaan-pane
 import { PelunasanPembayaranPicker } from "@/components/pekerjaan/pelunasan-pembayaran-picker";
 import { PerakitanTipePicker } from "@/components/pekerjaan/perakitan-tipe-picker";
 import { StageStatusPicker } from "@/components/pekerjaan/stage-status-picker";
+import { MoneyInput } from "@/components/ui/money-input";
 import { ProgressBar } from "@/components/ui/progress-bar";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { useProtectedAction } from "@/hooks/use-protected-action";
@@ -22,6 +23,7 @@ import type {
   PembayaranPenawaran,
   Penawaran,
 } from "@/lib/database.types";
+import { formatCurrency, parseNumberId } from "@/lib/format";
 import {
   groupByPekerjaanId,
   hitungModalItem,
@@ -91,9 +93,11 @@ type Props = {
   onProgressChange?: (info: { percent: number; count: number }) => void;
   /** Total modal aktual / estimasi semua item di list. */
   onModalChange?: (info: { modalAktual: number; modalEstimasi: number }) => void;
+  /** Dipanggil setelah harga jual berubah (nilai_total penawaran ikut sync di DB). */
+  onHargaJualChange?: () => void;
 };
 
-const emptyForm = { nama: "", tipe: "jasa" as TipePekerjaan };
+const emptyForm = { nama: "", tipe: "jasa" as TipePekerjaan, harga_jual: "" };
 
 const JASA_BAHAN_LABELS: { key: keyof PekerjaanStages; label: string; table: StageTable }[] = [
   { key: "gambarKerja", label: "Gambar Kerja", table: "gambar_kerja" },
@@ -114,6 +118,7 @@ export function PekerjaanListManager({
   initialPenawaranFinance = null,
   onProgressChange,
   onModalChange,
+  onHargaJualChange,
 }: Props) {
   const supabase = useMemo(() => createSupabaseBrowserClient(), []);
   const runProtected = useProtectedAction();
@@ -132,6 +137,7 @@ export function PekerjaanListManager({
     invoice: InvoicePenawaran | null;
   } | null>(initialPenawaranFinance);
   const [form, setForm] = useState(emptyForm);
+  const [hargaDraft, setHargaDraft] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(initialPekerjaan.length === 0);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -566,6 +572,42 @@ export function PekerjaanListManager({
     setError(null);
   }
 
+  async function updateHargaJual(item: Pekerjaan, raw: string) {
+    const next = parseNumberId(raw);
+    const prev = Number(item.harga_jual ?? 0);
+    if (next === prev) return;
+
+    setPekerjaan((rows) =>
+      rows.map((row) => (row.id === item.id ? { ...row, harga_jual: next } : row)),
+    );
+    setHargaDraft((d) => ({ ...d, [item.id]: String(next) }));
+
+    const { error: err } = await supabase
+      .from("pekerjaan")
+      .update({ harga_jual: next })
+      .eq("id", item.id);
+
+    if (err) {
+      setPekerjaan((rows) =>
+        rows.map((row) => (row.id === item.id ? { ...row, harga_jual: prev } : row)),
+      );
+      setHargaDraft((d) => ({ ...d, [item.id]: String(prev) }));
+      if (isMissingColumnError(err.message)) {
+        setError(
+          "Kolom harga_jual belum ada. Jalankan: node scripts/apply-harga-jual.mjs",
+        );
+        return;
+      }
+      setError(err.message);
+      return;
+    }
+
+    setError(null);
+    setSuccess("Harga jual item disimpan.");
+    onHargaJualChange?.();
+    if (penawaranId) await load();
+  }
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     const nama = form.nama.trim();
@@ -577,6 +619,7 @@ export function PekerjaanListManager({
         ...(penawaranId ? { penawaran_id: penawaranId } : {}),
         nama,
         tipe: form.tipe,
+        harga_jual: parseNumberId(form.harga_jual),
         opsi_downpayment: "tidak" as const,
         invoice: "belum" as const,
         pelunasan_pembayaran: "belum" as const,
@@ -593,14 +636,15 @@ export function PekerjaanListManager({
         .single();
 
       if (insertError) {
-        // Fallback: skema lama masih wajib downpayment_id
+        // Fallback: skema lama masih wajib downpayment_id / tanpa harga_jual
         const downpaymentId = await ensureDownpayment();
+        const { harga_jual: _hj, ...rest } = payload;
+        const fallbackPayload = isMissingColumnError(insertError.message)
+          ? { ...rest, downpayment_id: downpaymentId }
+          : { ...payload, downpayment_id: downpaymentId };
         const { data: fallback, error: fallbackError } = await supabase
           .from("pekerjaan")
-          .insert({
-            ...payload,
-            downpayment_id: downpaymentId,
-          })
+          .insert(fallbackPayload)
           .select("id")
           .single();
 
@@ -627,6 +671,7 @@ export function PekerjaanListManager({
       setError(null);
       setSuccess("Pekerjaan ditambahkan ke list.");
       setForm(emptyForm);
+      onHargaJualChange?.();
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Gagal menyimpan pekerjaan.");
@@ -699,6 +744,11 @@ export function PekerjaanListManager({
                 <option value="jasa_bahan">Jasa + Bahan</option>
               </select>
             </label>
+            <MoneyInput
+              label="Harga jual (Rp)"
+              value={form.harga_jual}
+              onChange={(v) => setForm({ ...form, harga_jual: v })}
+            />
             <div className="pt-1">
               <button type="submit" className="rounded-xl bg-slate-200 px-4 py-2 text-sm text-black border border-slate-900">
                 Tambah ke List
@@ -760,10 +810,38 @@ export function PekerjaanListManager({
                         <p className="mt-1 text-lg font-semibold text-black">{item.nama}</p>
                         <div className="mt-2 flex flex-wrap items-center gap-2">
                           <StatusBadge status={labelTipePekerjaan(item.tipe)} />
+                          <span className="text-sm font-medium tabular-nums text-black">
+                            Jual {formatCurrency(Number(item.harga_jual ?? 0))}
+                          </span>
                         </div>
                         <div className="mt-3">
                           <ProgressBar value={persentase} label="Progress" compact />
                         </div>
+                        <form
+                          className="mt-3 flex flex-wrap items-end gap-2"
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            const raw =
+                              hargaDraft[item.id] ?? String(item.harga_jual ?? 0);
+                            runProtected(() => updateHargaJual(item, raw));
+                          }}
+                        >
+                          <div className="min-w-[10rem] flex-1">
+                            <MoneyInput
+                              label="Harga jual"
+                              value={hargaDraft[item.id] ?? String(item.harga_jual ?? 0)}
+                              onChange={(v) =>
+                                setHargaDraft((d) => ({ ...d, [item.id]: v }))
+                              }
+                            />
+                          </div>
+                          <button
+                            type="submit"
+                            className="rounded-lg border border-slate-900 bg-slate-200 px-3 py-2 text-xs text-black"
+                          >
+                            Simpan harga
+                          </button>
+                        </form>
                       </div>
 
                       <div className="mt-4 space-y-3 border-t border-slate-100 pt-4">

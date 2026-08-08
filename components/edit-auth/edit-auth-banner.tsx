@@ -5,7 +5,10 @@ import { useEditAuth } from "@/components/edit-auth/edit-auth-provider";
 export function EditAuthBanner() {
   const { isAuthenticated, isConfigured, isLoading, openPasswordPrompt, logout } = useEditAuth();
 
-  if (isLoading || !isConfigured) return null;
+  // Placeholder tetap agar SSR === first client paint (hindari hydration mismatch).
+  if (isLoading || !isConfigured) {
+    return <div className="h-8 min-w-[8rem]" aria-hidden />;
+  }
 
   if (isAuthenticated) {
     return (

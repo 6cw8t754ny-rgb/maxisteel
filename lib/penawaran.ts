@@ -5,6 +5,12 @@ import type {
 } from "@/lib/database.types";
 import { clampPersentase, hitungPersentaseDariJumlah } from "@/lib/workflow";
 
+export function sumHargaJualPekerjaan(
+  rows: { harga_jual?: number | null }[],
+): number {
+  return rows.reduce((acc, row) => acc + Number(row.harga_jual || 0), 0);
+}
+
 export function sumPembayaran(
   rows: PembayaranPenawaran[],
   jenis: PembayaranPenawaran["jenis"],

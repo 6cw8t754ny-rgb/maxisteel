@@ -1,4 +1,3 @@
--- Mirror of supabase/migrations/00030_biaya_modal_pekerjaan.sql
 -- Stok / harga bahan + ongkos tukang per item pekerjaan (untuk hitung modal).
 
 -- ─── Enum status bahan ───────────────────────────────────────────────────────

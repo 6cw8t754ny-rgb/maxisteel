@@ -1,9 +1,15 @@
+function normalizeNbsp(value: string) {
+  return value.replace(/\u00a0/g, " ");
+}
+
 export function formatCurrency(value: number) {
-  return new Intl.NumberFormat("id-ID", {
-    style: "currency",
-    currency: "IDR",
-    maximumFractionDigits: 0,
-  }).format(value);
+  return normalizeNbsp(
+    new Intl.NumberFormat("id-ID", {
+      style: "currency",
+      currency: "IDR",
+      maximumFractionDigits: 0,
+    }).format(value),
+  );
 }
 
 /** Format angka ribuan dengan titik, mis. 1000000 → "1.000.000" */
@@ -21,10 +27,29 @@ export function parseNumberId(value: string): number {
   return Number(cleaned);
 }
 
+/** Tanggal hari ini (kalender lokal) sebagai YYYY-MM-DD. */
+export function todayLocalISO() {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+/**
+ * Format tanggal untuk tampilan.
+ * String `YYYY-MM-DD` di-parse sebagai tanggal kalender (bukan UTC midnight)
+ * agar SSR dan browser tidak beda hari (hydration mismatch).
+ */
 export function formatDate(value: string) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(value.trim());
+  const date = m
+    ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
+    : new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
   return new Intl.DateTimeFormat("id-ID", {
     day: "numeric",
     month: "short",
     year: "numeric",
-  }).format(new Date(value));
+  }).format(date);
 }

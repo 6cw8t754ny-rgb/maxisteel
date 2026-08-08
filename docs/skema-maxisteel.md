@@ -84,8 +84,8 @@ Sementara semua opsi dari Ketersediaan Bahan sampai Pelunasan **tidak dikunci** 
 |-------|---------|------------------|
 | 1 | `kontraktor` | — |
 | 2 | `lokasi` | — |
-| 3 | `penawaran` | nilai_total, target_dp (+ ledger pembayaran) |
-| 4 | `pekerjaan` | `persentase_total` (progress produksi per item) |
+| 3 | `penawaran` | `nilai_total` = Σ `pekerjaan.harga_jual` (otomatis) |
+| 4 | `pekerjaan` | `harga_jual`, `persentase_total` (progress produksi per item) |
 | 5a | `pengerjaan_jasa` | `persentase` (tipe jasa) |
 | 5b | `gambar_kerja` | `persentase` |
 | 5c | `perakitan` | `persentase` |
@@ -96,6 +96,7 @@ Sementara semua opsi dari Ketersediaan Bahan sampai Pelunasan **tidak dikunci** 
 
 Satu proyek (`lokasi`) bisa punya banyak **penawaran**. Satu penawaran berisi beberapa item `pekerjaan`.
 
+- **Harga jual** → diisi per item (`pekerjaan.harga_jual`); `penawaran.nilai_total` di-sync otomatis (trigger)
 - **DP / cicilan / pelunasan** → tabel `pembayaran_penawaran` (`jenis`: `dp` | `pelunasan`)
 - **Invoice** → `invoice_penawaran` (satu dokumen utama per penawaran; status `terbit` = bobot invoice item Sudah)
 - **Surat jalan** → `surat_jalan` + `surat_jalan_item` (bisa link ke item pekerjaan)
@@ -107,15 +108,16 @@ Progress item (`persentase_total`) membaca invoice/pelunasan dari penawaran indu
 Jalankan:
 - `scripts/apply-penawaran.sql` / `node scripts/apply-penawaran.mjs`
 - `scripts/apply-penawaran-progress.sql` / `node scripts/apply-penawaran-progress.mjs`
+- `scripts/apply-harga-jual.sql` / `node scripts/apply-harga-jual.mjs`
 
 ### Modal (bahan + ongkos tukang)
 
 Per **item pekerjaan**, bukan progress:
 
 - `biaya_bahan_pekerjaan` — satu alur bahan dengan status `rencana` | `dibeli` (qty × harga)
-- `ongkos_tukang_pekerjaan` — uraian + jumlah Rp
+- `ongkos_tukang_pekerjaan` — uraian + jumlah Rp + status `rencana` (RAB) | `dibeli` (Aktual)
 
-Rumus: `modal_aktual` = Σ(qty × harga_beli, status dibeli) + Σ ongkos; `modal_estimasi` = Σ(qty × harga_rencana) + Σ ongkos. Rollup ke penawaran lalu ke alamat proyek. Helper: `lib/modal.ts`. Apply: `node scripts/apply-biaya-modal.mjs`.
+Rumus: `modal_aktual` = Σ(qty × harga_beli, status dibeli/aktual) + Σ(ongkos status dibeli); `modal_estimasi` / Modal RAB = Σ(qty × harga_rencana, status rencana/RAB) + Σ(ongkos status rencana). Rollup ke penawaran lalu ke alamat proyek. **Dashboard** (`/`) menampilkan ringkasan Modal RAB vs Aktual per alamat. Helper: `lib/modal.ts`. Apply: `node scripts/apply-biaya-modal.mjs`, `node scripts/apply-ongkos-status.mjs`.
 
 ## Tabel database
 
