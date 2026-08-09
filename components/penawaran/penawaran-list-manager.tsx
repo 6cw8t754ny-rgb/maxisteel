@@ -3,10 +3,9 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { MoneyInput } from "@/components/ui/money-input";
 import { ProgressBar } from "@/components/ui/progress-bar";
 import type { PembayaranPenawaran, Penawaran } from "@/lib/database.types";
-import { formatCurrency, formatDate, parseNumberId } from "@/lib/format";
+import { formatCurrency, formatDate, todayLocalISO } from "@/lib/format";
 import {
   persentaseGabunganKeuanganPekerjaan,
   rataRataProgressPekerjaan,
@@ -38,8 +37,7 @@ type Props = {
 const emptyForm = {
   nomor: "",
   nama: "",
-  tanggal: new Date().toISOString().slice(0, 10),
-  nilai_total: "",
+  tanggal: todayLocalISO(),
 };
 
 const emptyProgress: ProgressSnapshot = {
@@ -232,7 +230,7 @@ export function PenawaranListManager({
             nomor: form.nomor.trim() || `PNW-${Date.now().toString().slice(-6)}`,
             nama,
             tanggal: form.tanggal,
-            nilai_total: parseNumberId(form.nilai_total),
+            nilai_total: 0,
           })
           .select("id")
           .single(),
@@ -318,11 +316,9 @@ export function PenawaranListManager({
             onChange={(v) => setForm({ ...form, nama: v })}
             required
           />
-          <MoneyInput
-            label="Nilai total (Rp)"
-            value={form.nilai_total}
-            onChange={(v) => setForm({ ...form, nilai_total: v })}
-          />
+          <p className="text-xs text-slate-600 sm:col-span-2">
+            Nilai total penawaran dihitung otomatis dari harga jual tiap item pekerjaan.
+          </p>
           <label className="block text-sm font-medium text-black">
             File PDF penawaran
             <input

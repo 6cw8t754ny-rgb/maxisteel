@@ -253,6 +253,7 @@ export type Database = {
           invoice: Database["public"]["Enums"]["opsi_invoice"];
           pelunasan_pembayaran: Database["public"]["Enums"]["pelunasan_pembayaran"];
           persentase_total: number;
+          harga_jual: number;
           created_at: string;
           updated_at: string;
         };
@@ -267,6 +268,7 @@ export type Database = {
           opsi_downpayment?: Database["public"]["Enums"]["opsi_downpayment"];
           invoice?: Database["public"]["Enums"]["opsi_invoice"];
           pelunasan_pembayaran?: Database["public"]["Enums"]["pelunasan_pembayaran"];
+          harga_jual?: number;
         };
         Update: {
           nama?: string;
@@ -278,6 +280,7 @@ export type Database = {
           opsi_downpayment?: Database["public"]["Enums"]["opsi_downpayment"];
           invoice?: Database["public"]["Enums"]["opsi_invoice"];
           pelunasan_pembayaran?: Database["public"]["Enums"]["pelunasan_pembayaran"];
+          harga_jual?: number;
         };
         Relationships: [];
       };
@@ -451,6 +454,72 @@ export type Database = {
         };
         Relationships: [];
       };
+      biaya_bahan_pekerjaan: {
+        Row: {
+          id: string;
+          pekerjaan_id: string;
+          nama_barang: string;
+          qty: number;
+          satuan: string;
+          harga_rencana: number;
+          harga_beli: number;
+          status: Database["public"]["Enums"]["status_biaya_bahan"];
+          tanggal_beli: string | null;
+          keterangan: string;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          pekerjaan_id: string;
+          nama_barang?: string;
+          qty?: number;
+          satuan?: string;
+          harga_rencana?: number;
+          harga_beli?: number;
+          status?: Database["public"]["Enums"]["status_biaya_bahan"];
+          tanggal_beli?: string | null;
+          keterangan?: string;
+        };
+        Update: {
+          nama_barang?: string;
+          qty?: number;
+          satuan?: string;
+          harga_rencana?: number;
+          harga_beli?: number;
+          status?: Database["public"]["Enums"]["status_biaya_bahan"];
+          tanggal_beli?: string | null;
+          keterangan?: string;
+        };
+        Relationships: [];
+      };
+      ongkos_tukang_pekerjaan: {
+        Row: {
+          id: string;
+          pekerjaan_id: string;
+          uraian: string;
+          jumlah: number;
+          keterangan: string;
+          status: Database["public"]["Enums"]["status_biaya_bahan"];
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          pekerjaan_id: string;
+          uraian?: string;
+          jumlah?: number;
+          keterangan?: string;
+          status?: Database["public"]["Enums"]["status_biaya_bahan"];
+        };
+        Update: {
+          uraian?: string;
+          jumlah?: number;
+          keterangan?: string;
+          status?: Database["public"]["Enums"]["status_biaya_bahan"];
+        };
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: Record<string, never>;
@@ -476,6 +545,7 @@ export type Database = {
       jenis_pembayaran_penawaran: "dp" | "cicilan_bertahap" | "pelunasan";
       status_dokumen: "draft" | "terbit";
       status_surat_jalan: "draft" | "dikirim" | "diterima";
+      status_biaya_bahan: "rencana" | "dibeli";
     };
     CompositeTypes: Record<string, never>;
   };
@@ -490,3 +560,6 @@ export type InvoicePenawaran = Database["public"]["Tables"]["invoice_penawaran"]
 export type SuratJalan = Database["public"]["Tables"]["surat_jalan"]["Row"];
 export type SuratJalanItem = Database["public"]["Tables"]["surat_jalan_item"]["Row"];
 export type Pekerjaan = Database["public"]["Tables"]["pekerjaan"]["Row"];
+export type BiayaBahanPekerjaan = Database["public"]["Tables"]["biaya_bahan_pekerjaan"]["Row"];
+export type OngkosTukangPekerjaan = Database["public"]["Tables"]["ongkos_tukang_pekerjaan"]["Row"];
+export type StatusBiayaBahan = Database["public"]["Enums"]["status_biaya_bahan"];

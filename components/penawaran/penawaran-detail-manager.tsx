@@ -12,7 +12,8 @@ import type {
   PembayaranPenawaran,
   Penawaran,
 } from "@/lib/database.types";
-import { formatCurrency, formatDate, parseNumberId } from "@/lib/format";
+import { formatCurrency, formatDate, parseNumberId, todayLocalISO } from "@/lib/format";
+import { hitungMargin } from "@/lib/modal";
 import {
   labelJenisPembayaran,
   labelStatusDokumen,
@@ -55,14 +56,23 @@ export function PenawaranDetailManager({
   const [penawaran, setPenawaran] = useState<Penawaran>(initialPenawaran);
   const [pembayaran, setPembayaran] = useState<PembayaranPenawaran[]>(initialPembayaran);
   const [invoice, setInvoice] = useState<InvoicePenawaran | null>(initialInvoice);
-  const [progressPekerjaan, setProgressPekerjaan] = useState(0);
+  const [progressPekerjaan, setProgressPekerjaan] = useState(() => {
+    if (initialPekerjaan.length === 0) return 0;
+    const sum = initialPekerjaan.reduce(
+      (acc, row) => acc + Number(row.persentase_total || 0),
+      0,
+    );
+    return Math.round(sum / initialPekerjaan.length);
+  });
   const [jumlahPekerjaan, setJumlahPekerjaan] = useState(initialPekerjaan.length);
+  const [modalAktual, setModalAktual] = useState(0);
+  const [modalEstimasi, setModalEstimasi] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
   const [payForm, setPayForm] = useState({
     jenis: "dp" as PembayaranPenawaran["jenis"],
     jumlah: "",
-    tanggal_bayar: new Date().toISOString().slice(0, 10),
+    tanggal_bayar: todayLocalISO(),
     nomor_bukti: "",
     keterangan: "",
   });
@@ -72,13 +82,10 @@ export function PenawaranDetailManager({
   const [pdfUploading, setPdfUploading] = useState(false);
   const [invoiceForm, setInvoiceForm] = useState({
     nomor: initialInvoice?.nomor ?? "",
-    tanggal: initialInvoice?.tanggal ?? new Date().toISOString().slice(0, 10),
+    tanggal: initialInvoice?.tanggal ?? todayLocalISO(),
     nilai: String(initialInvoice?.nilai ?? initialPenawaran.nilai_total ?? 0),
     status: (initialInvoice?.status ?? "draft") as InvoicePenawaran["status"],
     keterangan: initialInvoice?.keterangan ?? "",
-  });
-  const [editPenawaran, setEditPenawaran] = useState({
-    nilai_total: String(initialPenawaran.nilai_total ?? 0),
   });
 
   const load = useCallback(async () => {
@@ -104,9 +111,6 @@ export function PenawaranDetailManager({
 
       const pnRow = pn.data;
       setPenawaran(pnRow);
-      setEditPenawaran({
-        nilai_total: String(pnRow.nilai_total ?? 0),
-      });
       setPembayaran(pb.data ?? []);
       setInvoice(iv.data ?? null);
       if (iv.data) {
@@ -166,17 +170,18 @@ export function PenawaranDetailManager({
     [],
   );
 
-  async function saveNilai(e: React.FormEvent) {
-    e.preventDefault();
-    const { error: err } = await supabase
-      .from("penawaran")
-      .update({
-        nilai_total: parseNumberId(editPenawaran.nilai_total),
-      })
-      .eq("id", penawaranId);
-    if (err) setError(err.message);
-    else await load();
-  }
+  const onPekerjaanModalChange = useCallback(
+    (info: { modalAktual: number; modalEstimasi: number }) => {
+      setModalAktual(info.modalAktual);
+      setModalEstimasi(info.modalEstimasi);
+    },
+    [],
+  );
+
+  const margin = useMemo(
+    () => hitungMargin(Number(penawaran.nilai_total), modalAktual),
+    [penawaran.nilai_total, modalAktual],
+  );
 
   async function uploadPdfPenawaran(file: File) {
     if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {
@@ -268,7 +273,7 @@ export function PenawaranDetailManager({
       setPayForm({
         jenis: payForm.jenis,
         jumlah: "",
-        tanggal_bayar: new Date().toISOString().slice(0, 10),
+        tanggal_bayar: todayLocalISO(),
         nomor_bukti: "",
         keterangan: "",
       });
@@ -376,12 +381,19 @@ export function PenawaranDetailManager({
 
       <section className="rounded-2xl border bg-white p-6 shadow-sm">
         <h3 className="font-semibold text-black">Nilai penawaran</h3>
-        <form className="mt-4 grid gap-3 sm:grid-cols-3" onSubmit={saveNilai}>
-          <MoneyInput
-            label="Nilai total (Rp)"
-            value={editPenawaran.nilai_total}
-            onChange={(v) => setEditPenawaran({ ...editPenawaran, nilai_total: v })}
-          />
+        <p className="mt-1 text-xs text-slate-600">
+          Nilai total = jumlah harga jual semua item pekerjaan (otomatis).
+        </p>
+        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          <div className="rounded-xl border border-slate-100 bg-slate-50 px-4 py-3">
+            <p className="text-xs font-medium text-slate-600">Nilai total</p>
+            <p className="mt-1 text-2xl font-semibold tabular-nums text-black">
+              {formatCurrency(Number(penawaran.nilai_total))}
+            </p>
+            <p className="mt-1 text-[11px] text-slate-500">
+              Diisi lewat harga jual per item di bawah
+            </p>
+          </div>
           <div className="rounded-xl border border-slate-100 bg-slate-50 px-3 py-2">
             <div className="flex items-start justify-between gap-2">
               <div>
@@ -416,16 +428,32 @@ export function PenawaranDetailManager({
                 compact
               />
             </div>
+            <div className="mt-2 border-t border-slate-200 pt-2">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <p className="text-xs font-medium text-slate-600">Modal aktual</p>
+                  <p className="mt-0.5 text-sm font-semibold tabular-nums text-black">
+                    {formatCurrency(modalAktual)}
+                  </p>
+                </div>
+                <div className="text-right">
+                  <p className="text-xs font-medium text-slate-600">Margin</p>
+                  <p
+                    className={`mt-0.5 text-sm font-semibold tabular-nums ${
+                      margin >= 0 ? "text-black" : "text-rose-700"
+                    }`}
+                  >
+                    {formatCurrency(margin)}
+                  </p>
+                </div>
+              </div>
+              <p className="mt-1 text-[11px] text-slate-500">
+                Modal RAB {formatCurrency(modalEstimasi)} · Margin = harga jual − modal
+                aktual
+              </p>
+            </div>
           </div>
-          <div className="flex items-end">
-            <button
-              type="submit"
-              className="rounded-xl border border-slate-900 bg-slate-200 px-4 py-2 text-sm text-black"
-            >
-              Simpan nilai
-            </button>
-          </div>
-        </form>
+        </div>
 
         <div className="mt-6 overflow-x-auto">
           <h4 className="mb-3 text-sm font-semibold text-black">Riwayat pembayaran</h4>
@@ -462,7 +490,9 @@ export function PenawaranDetailManager({
                           <p className="mt-0.5 text-xs text-slate-400">—</p>
                         )}
                         {row.nomor_bukti ? (
-                          <p className="mt-0.5 text-xs text-slate-500">No. {row.nomor_bukti}</p>
+                          <p className="mt-0.5 text-xs text-slate-500">
+                            No. invoice {row.nomor_bukti}
+                          </p>
                         ) : null}
                       </td>
                       <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums text-black">
@@ -505,6 +535,28 @@ export function PenawaranDetailManager({
         </div>
       </section>
 
+      <section className="space-y-3">
+        <h3 className="text-lg font-semibold text-black">Item pekerjaan</h3>
+        <PekerjaanListManager
+          lokasiId={lokasiId}
+          penawaranId={penawaranId}
+          alamatProyek={alamatProyek}
+          kontraktorNama={kontraktorNama}
+          kontraktorId={kontraktorId}
+          embedded
+          initialPekerjaan={initialPekerjaan}
+          initialStagesByPekerjaan={initialStagesByPekerjaan}
+          initialPenawaranFinance={{
+            penawaran: initialPenawaran,
+            pembayaran: initialPembayaran,
+            invoice: initialInvoice,
+          }}
+          onProgressChange={onPekerjaanProgressChange}
+          onModalChange={onPekerjaanModalChange}
+          onHargaJualChange={() => void load()}
+        />
+      </section>
+
       <section className="rounded-2xl border bg-white p-6 shadow-sm">
         <h3 className="font-semibold text-black">Pembayaran</h3>
         <form className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3" onSubmit={addPembayaran}>
@@ -538,7 +590,7 @@ export function PenawaranDetailManager({
           />
           <div className="space-y-3">
             <Field
-              label="No. bukti (opsional)"
+              label="No. invoice (opsional)"
               value={payForm.nomor_bukti}
               onChange={(v) => setPayForm({ ...payForm, nomor_bukti: v })}
             />
@@ -652,26 +704,6 @@ export function PenawaranDetailManager({
         initialList={initialSuratJalan}
         initialPekerjaan={initialPekerjaan}
       />
-
-      <section className="space-y-3">
-        <h3 className="text-lg font-semibold text-black">Item pekerjaan</h3>
-        <PekerjaanListManager
-          lokasiId={lokasiId}
-          penawaranId={penawaranId}
-          alamatProyek={alamatProyek}
-          kontraktorNama={kontraktorNama}
-          kontraktorId={kontraktorId}
-          embedded
-          initialPekerjaan={initialPekerjaan}
-          initialStagesByPekerjaan={initialStagesByPekerjaan}
-          initialPenawaranFinance={{
-            penawaran: initialPenawaran,
-            pembayaran: initialPembayaran,
-            invoice: initialInvoice,
-          }}
-          onProgressChange={onPekerjaanProgressChange}
-        />
-      </section>
     </div>
   );
 }

@@ -5,6 +5,12 @@ import type {
 } from "@/lib/database.types";
 import { clampPersentase, hitungPersentaseDariJumlah } from "@/lib/workflow";
 
+export function sumHargaJualPekerjaan(
+  rows: { harga_jual?: number | null }[],
+): number {
+  return rows.reduce((acc, row) => acc + Number(row.harga_jual || 0), 0);
+}
+
 export function sumPembayaran(
   rows: PembayaranPenawaran[],
   jenis: PembayaranPenawaran["jenis"],
@@ -62,6 +68,12 @@ export function persentaseGabunganKeuanganPekerjaan(
   pctPekerjaan: number,
 ): number {
   return clampPersentase((Number(pctKeuangan) + Number(pctPekerjaan)) / 2);
+}
+
+/** Rata-rata beberapa persentase (mis. progress keseluruhan proyek dari tiap penawaran). */
+export function rataRataPersentase(values: number[]): number {
+  if (values.length === 0) return 0;
+  return clampPersentase(values.reduce((acc, v) => acc + Number(v || 0), 0) / values.length);
 }
 
 export function labelStatusDokumen(status: InvoicePenawaran["status"]) {
