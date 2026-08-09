@@ -98,10 +98,14 @@ Satu proyek (`lokasi`) bisa punya banyak **penawaran**. Satu penawaran berisi be
 
 - **Harga jual** → diisi per item (`pekerjaan.harga_jual`); `penawaran.nilai_total` di-sync otomatis (trigger)
 - **DP / cicilan / pelunasan** → tabel `pembayaran_penawaran` (`jenis`: `dp` | `pelunasan`)
-- **Invoice** → `invoice_penawaran` (satu dokumen utama per penawaran; status `terbit` = bobot invoice item Sudah)
-- **Surat jalan** → `surat_jalan` + `surat_jalan_item` (bisa link ke item pekerjaan)
+- **Invoice** → `invoice_penawaran` (satu dokumen utama per penawaran; status `terbit` = bobot invoice item Sudah). Nomor otomatis `INV` + 2 digit tahun + 2 digit bulan + 3 digit urutan (contoh `INV2608001`) — helper `lib/dokumen-nomor.ts`
+- **Cetak invoice A4** → kop surat PDF global di `pengaturan_dokumen.kop_invoice_url` (upload di `/pengaturan/kop-invoice`). Preview = gabungan kop + tabel item (`lib/invoice-pdf.ts` / pdf-lib). **Cetak & kunci** mengisi `invoice_penawaran.dicetak_at`; edit/cetak ulang butuh sandi pemilik (buka kunci = `dicetak_at` null). Surat jalan (dot matrix) belum termasuk.
+- **Jatuh tempo** → otomatis **7 hari setelah `invoice_penawaran.tanggal`** saat status `terbit` (helper `lib/finance.ts`). Belum lunas + lewat jatuh tempo muncul di `/finance`
+- **Surat jalan** → `surat_jalan` + `surat_jalan_item` (bisa link ke item pekerjaan). Nomor sama pola invoice, prefiks `SJ` (contoh `SJ2608001`)
 
 Progress item (`persentase_total`) membaca invoice/pelunasan dari penawaran induk bila `penawaran_id` terisi. Flag Belum/Sudah di item hanya fallback untuk data tanpa penawaran.
+
+**Privasi modal / margin:** angka Modal RAB, Modal aktual, margin, dan ringkasan kas hanya setelah **sandi edit** (pemilik) di Dashboard & Finance. Detail penawaran **tidak** menampilkan modal/margin. Isi bahan & ongkos di `/modal/[penawaranId]` (terkunci sandi).
 
 `downpayment_id` di pekerjaan **opsional** (deprecated); uang dikelola di level penawaran.
 
@@ -117,7 +121,13 @@ Per **item pekerjaan**, bukan progress:
 - `biaya_bahan_pekerjaan` — satu alur bahan dengan status `rencana` | `dibeli` (qty × harga)
 - `ongkos_tukang_pekerjaan` — uraian + jumlah Rp + status `rencana` (RAB) | `dibeli` (Aktual)
 
-Rumus: `modal_aktual` = Σ(qty × harga_beli, status dibeli/aktual) + Σ(ongkos status dibeli); `modal_estimasi` / Modal RAB = Σ(qty × harga_rencana, status rencana/RAB) + Σ(ongkos status rencana). Rollup ke penawaran lalu ke alamat proyek. **Dashboard** (`/`) menampilkan ringkasan Modal RAB vs Aktual per alamat. Helper: `lib/modal.ts`. Apply: `node scripts/apply-biaya-modal.mjs`, `node scripts/apply-ongkos-status.mjs`.
+Rumus: `modal_aktual` = Σ(qty × harga_beli, status dibeli/aktual) + Σ(ongkos status dibeli); `modal_estimasi` / Modal RAB = Σ(qty × harga_rencana, status rencana/RAB) + Σ(ongkos status rencana). Rollup ke penawaran lalu ke alamat proyek. **Dashboard** (`/`) menampilkan ringkasan kas (uang masuk / keluar / pribadi terpakai) + Modal RAB vs Aktual per alamat. **Finance** (`/finance`) untuk piutang, jatuh tempo, dan rekapitulasi. Helper: `lib/modal.ts`, `lib/finance.ts`. Apply: `node scripts/apply-biaya-modal.mjs`, `node scripts/apply-ongkos-status.mjs`.
+
+### Kas (uang masuk / keluar)
+
+- **Uang masuk** = Σ `pembayaran_penawaran.jumlah`
+- **Uang keluar** = Σ modal aktual (bahan + ongkos yang sudah dibayar)
+- **Uang pribadi terpakai** = `max(0, uang keluar − uang masuk)`
 
 ## Tabel database
 

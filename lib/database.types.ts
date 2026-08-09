@@ -92,6 +92,7 @@ export type Database = {
           target_dp: number;
           keterangan: string;
           file_pdf: string;
+          produksi_disembunyikan: boolean;
           created_at: string;
           updated_at: string;
         };
@@ -105,6 +106,7 @@ export type Database = {
           target_dp?: number;
           keterangan?: string;
           file_pdf?: string;
+          produksi_disembunyikan?: boolean;
         };
         Update: {
           nomor?: string;
@@ -114,6 +116,7 @@ export type Database = {
           target_dp?: number;
           keterangan?: string;
           file_pdf?: string;
+          produksi_disembunyikan?: boolean;
         };
         Relationships: [];
       };
@@ -158,6 +161,7 @@ export type Database = {
           nilai: number;
           status: Database["public"]["Enums"]["status_dokumen"];
           keterangan: string;
+          dicetak_at: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -169,6 +173,7 @@ export type Database = {
           nilai?: number;
           status?: Database["public"]["Enums"]["status_dokumen"];
           keterangan?: string;
+          dicetak_at?: string | null;
         };
         Update: {
           nomor?: string;
@@ -176,6 +181,24 @@ export type Database = {
           nilai?: number;
           status?: Database["public"]["Enums"]["status_dokumen"];
           keterangan?: string;
+          dicetak_at?: string | null;
+        };
+        Relationships: [];
+      };
+      pengaturan_dokumen: {
+        Row: {
+          id: number;
+          kop_invoice_url: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: number;
+          kop_invoice_url?: string;
+          updated_at?: string;
+        };
+        Update: {
+          kop_invoice_url?: string;
+          updated_at?: string;
         };
         Relationships: [];
       };
@@ -557,6 +580,7 @@ export type Downpayment = Database["public"]["Tables"]["downpayment"]["Row"];
 export type Penawaran = Database["public"]["Tables"]["penawaran"]["Row"];
 export type PembayaranPenawaran = Database["public"]["Tables"]["pembayaran_penawaran"]["Row"];
 export type InvoicePenawaran = Database["public"]["Tables"]["invoice_penawaran"]["Row"];
+export type PengaturanDokumen = Database["public"]["Tables"]["pengaturan_dokumen"]["Row"];
 export type SuratJalan = Database["public"]["Tables"]["surat_jalan"]["Row"];
 export type SuratJalanItem = Database["public"]["Tables"]["surat_jalan_item"]["Row"];
 export type Pekerjaan = Database["public"]["Tables"]["pekerjaan"]["Row"];

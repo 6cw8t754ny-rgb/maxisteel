@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
+import { InvoicePrintPanel } from "@/components/invoice/invoice-print-panel";
 import { PekerjaanListManager } from "@/components/pekerjaan/pekerjaan-list-manager";
 import { SuratJalanPanel } from "@/components/penawaran/surat-jalan-panel";
 import { MoneyInput } from "@/components/ui/money-input";
@@ -12,8 +13,8 @@ import type {
   PembayaranPenawaran,
   Penawaran,
 } from "@/lib/database.types";
+import { nextInvoiceNomor } from "@/lib/dokumen-nomor";
 import { formatCurrency, formatDate, parseNumberId, todayLocalISO } from "@/lib/format";
-import { hitungMargin } from "@/lib/modal";
 import {
   labelJenisPembayaran,
   labelStatusDokumen,
@@ -65,8 +66,6 @@ export function PenawaranDetailManager({
     return Math.round(sum / initialPekerjaan.length);
   });
   const [jumlahPekerjaan, setJumlahPekerjaan] = useState(initialPekerjaan.length);
-  const [modalAktual, setModalAktual] = useState(0);
-  const [modalEstimasi, setModalEstimasi] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
   const [payForm, setPayForm] = useState({
@@ -122,10 +121,21 @@ export function PenawaranDetailManager({
           keterangan: iv.data.keterangan,
         });
       } else {
-        setInvoiceForm((f) => ({
-          ...f,
-          nilai: String(pnRow.nilai_total ?? 0),
-        }));
+        let tanggal = todayLocalISO();
+        setInvoiceForm((f) => {
+          tanggal = f.tanggal || todayLocalISO();
+          return {
+            ...f,
+            tanggal,
+            nilai: String(pnRow.nilai_total ?? 0),
+          };
+        });
+        try {
+          const nomor = await nextInvoiceNomor(supabase, tanggal);
+          setInvoiceForm((f) => ({ ...f, nomor }));
+        } catch {
+          /* diisi ulang saat simpan */
+        }
       }
       setError(null);
     } catch (e) {
@@ -168,19 +178,6 @@ export function PenawaranDetailManager({
       setJumlahPekerjaan(info.count);
     },
     [],
-  );
-
-  const onPekerjaanModalChange = useCallback(
-    (info: { modalAktual: number; modalEstimasi: number }) => {
-      setModalAktual(info.modalAktual);
-      setModalEstimasi(info.modalEstimasi);
-    },
-    [],
-  );
-
-  const margin = useMemo(
-    () => hitungMargin(Number(penawaran.nilai_total), modalAktual),
-    [penawaran.nilai_total, modalAktual],
   );
 
   async function uploadPdfPenawaran(file: File) {
@@ -293,10 +290,34 @@ export function PenawaranDetailManager({
     else await load();
   }
 
+  async function refreshInvoiceNomor(tanggal: string) {
+    if (invoice) return;
+    try {
+      const nomor = await nextInvoiceNomor(supabase, tanggal);
+      setInvoiceForm((f) => ({ ...f, tanggal, nomor }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Gagal membuat nomor invoice");
+      setInvoiceForm((f) => ({ ...f, tanggal }));
+    }
+  }
+
   async function saveInvoice(e: React.FormEvent) {
     e.preventDefault();
+    if (invoice?.dicetak_at) {
+      setError("Invoice sudah dicetak dan terkunci. Buka kunci cetak (pemilik) untuk mengubah.");
+      return;
+    }
+    let nomor = invoiceForm.nomor.trim();
+    if (!invoice) {
+      try {
+        nomor = await nextInvoiceNomor(supabase, invoiceForm.tanggal);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Gagal membuat nomor invoice");
+        return;
+      }
+    }
     const fields = {
-      nomor: invoiceForm.nomor.trim() || `INV-${Date.now().toString().slice(-6)}`,
+      nomor,
       tanggal: invoiceForm.tanggal,
       nilai: parseNumberId(invoiceForm.nilai),
       status: invoiceForm.status,
@@ -428,30 +449,6 @@ export function PenawaranDetailManager({
                 compact
               />
             </div>
-            <div className="mt-2 border-t border-slate-200 pt-2">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <p className="text-xs font-medium text-slate-600">Modal aktual</p>
-                  <p className="mt-0.5 text-sm font-semibold tabular-nums text-black">
-                    {formatCurrency(modalAktual)}
-                  </p>
-                </div>
-                <div className="text-right">
-                  <p className="text-xs font-medium text-slate-600">Margin</p>
-                  <p
-                    className={`mt-0.5 text-sm font-semibold tabular-nums ${
-                      margin >= 0 ? "text-black" : "text-rose-700"
-                    }`}
-                  >
-                    {formatCurrency(margin)}
-                  </p>
-                </div>
-              </div>
-              <p className="mt-1 text-[11px] text-slate-500">
-                Modal RAB {formatCurrency(modalEstimasi)} · Margin = harga jual − modal
-                aktual
-              </p>
-            </div>
           </div>
         </div>
 
@@ -537,6 +534,10 @@ export function PenawaranDetailManager({
 
       <section className="space-y-3">
         <h3 className="text-lg font-semibold text-black">Item pekerjaan</h3>
+        <p className="text-sm text-slate-600">
+          Progress dari Produksi. Edit harga jual di sini. Modal & margin hanya
+          di Dashboard (setelah sandi pemilik).
+        </p>
         <PekerjaanListManager
           lokasiId={lokasiId}
           penawaranId={penawaranId}
@@ -544,6 +545,7 @@ export function PenawaranDetailManager({
           kontraktorNama={kontraktorNama}
           kontraktorId={kontraktorId}
           embedded
+          variant="penawaran"
           initialPekerjaan={initialPekerjaan}
           initialStagesByPekerjaan={initialStagesByPekerjaan}
           initialPenawaranFinance={{
@@ -552,7 +554,6 @@ export function PenawaranDetailManager({
             invoice: initialInvoice,
           }}
           onProgressChange={onPekerjaanProgressChange}
-          onModalChange={onPekerjaanModalChange}
           onHargaJualChange={() => void load()}
         />
       </section>
@@ -644,28 +645,50 @@ export function PenawaranDetailManager({
 
       <section className="rounded-2xl border bg-white p-6 shadow-sm">
         <h3 className="font-semibold text-black">Invoice</h3>
+        {invoice?.dicetak_at ? (
+          <p className="mt-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-black">
+            Invoice terkunci setelah dicetak. Field di bawah hanya baca; buka kunci
+            via panel cetak (sandi pemilik) untuk mengubah.
+          </p>
+        ) : null}
         <form className="mt-4 grid gap-3 sm:grid-cols-2" onSubmit={saveInvoice}>
-          <Field
-            label="Nomor invoice"
-            value={invoiceForm.nomor}
-            onChange={(v) => setInvoiceForm({ ...invoiceForm, nomor: v })}
-          />
+          <label className="block text-sm font-medium text-black">
+            Nomor invoice
+            <input
+              readOnly
+              value={invoiceForm.nomor || "—"}
+              className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-black"
+            />
+            {!invoice ? (
+              <span className="mt-1 block text-xs text-slate-600">
+                Otomatis: INV + tahun + bulan + urutan (contoh INV2608001)
+              </span>
+            ) : null}
+          </label>
           <Field
             label="Tanggal"
             value={invoiceForm.tanggal}
-            onChange={(v) => setInvoiceForm({ ...invoiceForm, tanggal: v })}
+            disabled={Boolean(invoice?.dicetak_at)}
+            onChange={(v) => {
+              if (invoice) setInvoiceForm({ ...invoiceForm, tanggal: v });
+              else void refreshInvoiceNomor(v);
+            }}
             type="date"
           />
           <MoneyInput
             label="Nilai (Rp)"
             value={invoiceForm.nilai}
-            onChange={(v) => setInvoiceForm({ ...invoiceForm, nilai: v })}
+            onChange={(v) => {
+              if (invoice?.dicetak_at) return;
+              setInvoiceForm({ ...invoiceForm, nilai: v });
+            }}
           />
           <label className="block text-sm font-medium text-black">
             Status
             <select
-              className="mt-1 w-full rounded-xl border px-3 py-2 text-sm"
+              className="mt-1 w-full rounded-xl border px-3 py-2 text-sm disabled:bg-slate-50"
               value={invoiceForm.status}
+              disabled={Boolean(invoice?.dicetak_at)}
               onChange={(e) =>
                 setInvoiceForm({
                   ...invoiceForm,
@@ -680,12 +703,14 @@ export function PenawaranDetailManager({
           <Field
             label="Keterangan"
             value={invoiceForm.keterangan}
+            disabled={Boolean(invoice?.dicetak_at)}
             onChange={(v) => setInvoiceForm({ ...invoiceForm, keterangan: v })}
           />
           <div className="flex items-end">
             <button
               type="submit"
-              className="rounded-xl border border-slate-900 bg-slate-200 px-4 py-2 text-sm text-black"
+              disabled={Boolean(invoice?.dicetak_at)}
+              className="rounded-xl border border-slate-900 bg-slate-200 px-4 py-2 text-sm text-black disabled:opacity-50"
             >
               {invoice ? "Update invoice" : "Buat invoice"}
             </button>
@@ -697,6 +722,25 @@ export function PenawaranDetailManager({
             {formatCurrency(Number(invoice.nilai))}
           </p>
         ) : null}
+        <InvoicePrintPanel
+          penawaranId={penawaranId}
+          invoice={invoice}
+          penawaranNama={penawaran.nama}
+          kontraktorNama={kontraktorNama}
+          alamatProyek={alamatProyek}
+          onInvoiceChange={(row) => {
+            setInvoice(row);
+            if (row) {
+              setInvoiceForm({
+                nomor: row.nomor,
+                tanggal: row.tanggal,
+                nilai: String(row.nilai),
+                status: row.status,
+                keterangan: row.keterangan,
+              });
+            }
+          }}
+        />
       </section>
 
       <SuratJalanPanel
@@ -714,12 +758,14 @@ function Field({
   onChange,
   type = "text",
   required,
+  disabled,
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
   type?: string;
   required?: boolean;
+  disabled?: boolean;
 }) {
   return (
     <label className="block text-sm font-medium text-black">
@@ -727,7 +773,8 @@ function Field({
       <input
         type={type}
         required={required}
-        className="mt-1 w-full rounded-xl border px-3 py-2 text-sm"
+        disabled={disabled}
+        className="mt-1 w-full rounded-xl border px-3 py-2 text-sm disabled:bg-slate-50"
         value={value}
         onChange={(e) => onChange(e.target.value)}
       />

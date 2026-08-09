@@ -1,12 +1,13 @@
 /** Warna background tombol opsi saat aktif / terkunci */
 const ACTIVE_BG: Record<string, string> = {
-  tidak: "border-red-400 bg-red-200",
-  ada: "border-green-400 bg-green-200",
-  menunggu: "border-red-400 bg-red-200",
+  tidak: "border-red-500 bg-red-300",
+  ada: "border-green-500 bg-green-300",
+  menunggu: "border-red-500 bg-red-300",
   proses: "border-yellow-400 bg-yellow-200",
-  lengkap: "border-green-400 bg-green-200",
-  belum: "border-red-400 bg-red-200",
-  sudah: "border-green-400 bg-green-200",
+  lengkap: "border-green-500 bg-green-300",
+  selesai: "border-green-500 bg-green-300",
+  belum: "border-red-500 bg-red-300",
+  sudah: "border-green-500 bg-green-300",
   lokasi: "border-sky-400 bg-sky-200",
   workshop: "border-amber-400 bg-amber-200",
 };
@@ -31,3 +32,24 @@ export const optionButtonDisabledInactiveClasses =
 
 export const optionButtonUnselectableClasses =
   "cursor-default border-slate-100 bg-slate-50 text-black";
+
+/** Badge status read-only — warna sama dengan tombol aktif di desktop. */
+export function optionStatusBadgeClasses(value: string): string {
+  return `inline-flex items-center rounded-lg border px-2.5 py-1 text-xs font-medium ${activeBg(value)} text-black`;
+}
+
+export function labelStatusOpsi(value: string): string {
+  const labels: Record<string, string> = {
+    belum: "Belum",
+    sudah: "Sudah",
+    menunggu: "Menunggu",
+    proses: "Proses",
+    lengkap: "Selesai",
+    selesai: "Selesai",
+    tidak: "Tidak",
+    ada: "Ada",
+    lokasi: "Lokasi",
+    workshop: "Workshop",
+  };
+  return labels[value] ?? value;
+}

@@ -24,7 +24,7 @@ export default async function KontraktorPage() {
   return (
     <AppShell
       title="Manajemen Kontraktor"
-      description="Satu nama kontraktor — tambahkan beberapa alamat proyek di bawahnya."
+      description="Kelola kontraktor — tambah nama, alamat proyek, lalu lanjut ke penawaran dan pekerjaan."
     >
       <KontraktorManager
         initialRows={initialRows}

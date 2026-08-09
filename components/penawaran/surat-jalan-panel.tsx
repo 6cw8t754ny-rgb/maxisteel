@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import type { Pekerjaan, SuratJalan, SuratJalanItem } from "@/lib/database.types";
+import { nextSuratJalanNomor } from "@/lib/dokumen-nomor";
 import { formatDate, todayLocalISO } from "@/lib/format";
 import { labelStatusSuratJalan } from "@/lib/penawaran";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
@@ -72,8 +73,23 @@ export function SuratJalanPanel({
     setError(null);
   }, [supabase, penawaranId]);
 
+  const refreshNomor = useCallback(
+    async (tanggal: string) => {
+      try {
+        const nomor = await nextSuratJalanNomor(supabase, tanggal);
+        setForm((f) => ({ ...f, tanggal, nomor }));
+        setError(null);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Gagal membuat nomor SJ");
+        setForm((f) => ({ ...f, tanggal }));
+      }
+    },
+    [supabase],
+  );
+
   useEffect(() => {
     load();
+    void refreshNomor(todayLocalISO());
     const ch = supabase
       .channel(`surat-jalan-${penawaranId}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "surat_jalan" }, load)
@@ -83,13 +99,20 @@ export function SuratJalanPanel({
     return () => {
       supabase.removeChannel(ch);
     };
-  }, [supabase, penawaranId, load]);
+  }, [supabase, penawaranId, load, refreshNomor]);
 
   async function addSuratJalan(e: React.FormEvent) {
     e.preventDefault();
+    let nomor: string;
+    try {
+      nomor = await nextSuratJalanNomor(supabase, form.tanggal);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Gagal membuat nomor SJ");
+      return;
+    }
     const { error: err } = await supabase.from("surat_jalan").insert({
       penawaran_id: penawaranId,
-      nomor: form.nomor.trim() || `SJ-${Date.now().toString().slice(-6)}`,
+      nomor,
       tanggal: form.tanggal,
       pengirim: form.pengirim.trim(),
       penerima: form.penerima.trim(),
@@ -109,6 +132,7 @@ export function SuratJalanPanel({
       kendaraan: "",
       keterangan: "",
     });
+    await refreshNomor(todayLocalISO());
     await load();
   }
 
@@ -170,11 +194,21 @@ export function SuratJalanPanel({
       ) : null}
 
       <form className="mt-4 grid gap-3 sm:grid-cols-2" onSubmit={addSuratJalan}>
-        <Field label="Nomor SJ" value={form.nomor} onChange={(v) => setForm({ ...form, nomor: v })} />
+        <label className="block text-sm font-medium text-black">
+          Nomor SJ
+          <input
+            readOnly
+            value={form.nomor || "—"}
+            className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-black"
+          />
+          <span className="mt-1 block text-xs text-slate-600">
+            Otomatis: SJ + tahun + bulan + urutan (contoh SJ2608001)
+          </span>
+        </label>
         <Field
           label="Tanggal"
           value={form.tanggal}
-          onChange={(v) => setForm({ ...form, tanggal: v })}
+          onChange={(v) => void refreshNomor(v)}
           type="date"
         />
         <Field

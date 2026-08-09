@@ -4,7 +4,10 @@ import { EditAuthBanner } from "@/components/edit-auth/edit-auth-banner";
 
 const navItems = [
   { href: "/", label: "Dashboard" },
+  { href: "/produksi", label: "Produksi" },
+  { href: "/finance", label: "Finance" },
   { href: "/kontraktor", label: "Kontraktor" },
+  { href: "/pengaturan/kop-invoice", label: "Kop Invoice" },
 ];
 
 type AppShellProps = {

@@ -4,6 +4,7 @@ import {
   optionButtonActiveClasses,
   optionButtonDisabledInactiveClasses,
   optionButtonInactiveClasses,
+  optionButtonLockedClasses,
 } from "@/lib/option-button-styles";
 import { OPSI_STATUS_TAHAP, type StatusTahap } from "@/lib/workflow";
 
@@ -32,7 +33,7 @@ export function StageStatusPicker({ value, onChange, compact = false, disabled =
             } ${
               disabled
                 ? active
-                  ? optionButtonDisabledInactiveClasses
+                  ? optionButtonLockedClasses(opsi.value)
                   : optionButtonDisabledInactiveClasses
                 : active
                   ? optionButtonActiveClasses(opsi.value)

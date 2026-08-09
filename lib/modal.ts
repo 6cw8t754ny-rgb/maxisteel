@@ -25,6 +25,19 @@ function n(value: number | string | null | undefined): number {
   return Number.isFinite(v) ? v : 0;
 }
 
+/** Group baris biaya/ongkos per pekerjaan_id (tanpa generic — lebih aman di Turbopack). */
+export function groupByPekerjaanId<T extends { pekerjaan_id: string }>(
+  rows: T[],
+): Record<string, T[]> {
+  const map: Record<string, T[]> = {};
+  for (const row of rows) {
+    const list = map[row.pekerjaan_id];
+    if (list) list.push(row);
+    else map[row.pekerjaan_id] = [row];
+  }
+  return map;
+}
+
 /** Σ (qty × harga_rencana) untuk status RAB (rencana) saja — selaras kolom RAB. */
 export function hitungModalBahanRencana(
   rows: Pick<BiayaBahanPekerjaan, "qty" | "harga_rencana" | "status">[],
@@ -105,18 +118,6 @@ export function hitungMargin(nilaiJual: number, modalAktual: number): number {
 /** Alias */
 export function marginPenawaran(nilaiJual: number, modalAktual: number): number {
   return hitungMargin(nilaiJual, modalAktual);
-}
-
-export function groupByPekerjaanId<T extends { pekerjaan_id: string }>(
-  rows: T[],
-): Record<string, T[]> {
-  const map: Record<string, T[]> = {};
-  for (const row of rows) {
-    const key = row.pekerjaan_id;
-    if (!map[key]) map[key] = [];
-    map[key].push(row);
-  }
-  return map;
 }
 
 export type ModalLokasiRingkasan = {

@@ -11,6 +11,7 @@ import type {
   Penawaran,
 } from "@/lib/database.types";
 import { useProtectedAction } from "@/hooks/use-protected-action";
+import { useEditAuth } from "@/components/edit-auth/edit-auth-provider";
 import { formatCurrency } from "@/lib/format";
 import {
   groupByPekerjaanId,
@@ -68,6 +69,8 @@ export function LokasiManager({
 }: Props) {
   const supabase = useMemo(() => createSupabaseBrowserClient(), []);
   const runProtected = useProtectedAction();
+  const { isAuthenticated, isConfigured, isLoading: authLoading } = useEditAuth();
+  const showModal = !isConfigured || isAuthenticated;
   const [rows, setRows] = useState<Lokasi[]>(initialRows);
   const [progressByLokasi, setProgressByLokasi] =
     useState<Record<string, number>>(initialProgress);
@@ -419,17 +422,19 @@ export function LokasiManager({
                       <h2 className="truncate text-lg font-semibold text-black">
                         {row.alamat}
                       </h2>
-                      <p className="mt-1 text-xs text-slate-600">
-                        Modal aktual{" "}
-                        <span className="font-semibold tabular-nums text-black">
-                          {formatCurrency(modal.aktual)}
-                        </span>
-                        {" · "}
-                        Modal RAB{" "}
-                        <span className="font-semibold tabular-nums text-black">
-                          {formatCurrency(modal.estimasi)}
-                        </span>
-                      </p>
+                      {!authLoading && showModal ? (
+                        <p className="mt-1 text-xs text-slate-600">
+                          Modal aktual{" "}
+                          <span className="font-semibold tabular-nums text-black">
+                            {formatCurrency(modal.aktual)}
+                          </span>
+                          {" · "}
+                          Modal RAB{" "}
+                          <span className="font-semibold tabular-nums text-black">
+                            {formatCurrency(modal.estimasi)}
+                          </span>
+                        </p>
+                      ) : null}
                     </div>
                     <p
                       className={`shrink-0 text-3xl font-semibold tabular-nums leading-none sm:text-4xl ${

@@ -1,11 +1,10 @@
-import Link from "next/link";
-
 import { AppShell } from "@/components/app-shell";
+import { OwnerDashboardFinance } from "@/components/dashboard/owner-dashboard-finance";
 import type {
   BiayaBahanPekerjaan,
   OngkosTukangPekerjaan,
 } from "@/lib/database.types";
-import { formatCurrency } from "@/lib/format";
+import { uangPribadiTerpakai } from "@/lib/finance";
 import {
   groupByPekerjaanId,
   hitungModalItem,
@@ -34,7 +33,13 @@ function isMissingRelationError(message: string) {
 
 export default async function DashboardPage() {
   const supabase = createSupabaseServerClient();
-  const [kontraktorCount, lokasiRes, kontraktorRes, pekerjaanCount] = await Promise.all([
+  const [
+    kontraktorCount,
+    lokasiRes,
+    kontraktorRes,
+    pekerjaanCount,
+    pembayaranRes,
+  ] = await Promise.all([
     supabase.from("kontraktor").select("id", { count: "exact", head: true }),
     supabase
       .from("lokasi")
@@ -42,11 +47,17 @@ export default async function DashboardPage() {
       .order("created_at", { ascending: false }),
     supabase.from("kontraktor").select("id, nama"),
     supabase.from("pekerjaan").select("id", { count: "exact", head: true }),
+    supabase.from("pembayaran_penawaran").select("jumlah"),
   ]);
 
   const lokasiRows = lokasiRes.data ?? [];
   const kontraktorMap = Object.fromEntries(
     (kontraktorRes.data ?? []).map((k) => [k.id, k.nama]),
+  );
+
+  const uangMasuk = (pembayaranRes.data ?? []).reduce(
+    (acc, row) => acc + Number(row.jumlah || 0),
+    0,
   );
 
   const modalRows: LokasiModalRow[] = [];
@@ -120,11 +131,13 @@ export default async function DashboardPage() {
   const totalEstimasi = modalRows.reduce((acc, row) => acc + row.modalEstimasi, 0);
   const totalAktual = modalRows.reduce((acc, row) => acc + row.modalAktual, 0);
   const totalSelisih = totalAktual - totalEstimasi;
+  const uangKeluar = totalAktual;
+  const pribadiTerpakai = uangPribadiTerpakai(uangKeluar, uangMasuk);
 
   return (
     <AppShell
       title="Dashboard"
-      description="Ringkasan proyek MaxiSteel — kontrak, lokasi, dan modal."
+      description="Ringkasan proyek MaxiSteel — kontrak, lokasi, kas, dan modal."
     >
       <div className="mb-8 grid gap-4 sm:grid-cols-3">
         <StatCard label="Kontraktor" value={kontraktorCount.count ?? 0} />
@@ -132,114 +145,15 @@ export default async function DashboardPage() {
         <StatCard label="Pekerjaan" value={pekerjaanCount.count ?? 0} />
       </div>
 
-      <section className="rounded-2xl border bg-white p-6 shadow-sm">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-semibold text-black">
-              Ringkasan Modal per Alamat Proyek
-            </h2>
-            <p className="mt-1 text-sm text-slate-600">
-              Estimasi = bahan RAB + ongkos · Aktual = bahan aktual + ongkos
-              (ini modal/biaya, bukan harga jual)
-            </p>
-          </div>
-        </div>
-
-        <div className="mt-6 grid gap-4 sm:grid-cols-3">
-          <StatCard label="Total Modal RAB" value={formatCurrency(totalEstimasi)} />
-          <StatCard label="Total Modal Aktual" value={formatCurrency(totalAktual)} />
-          <StatCard
-            label="Total Selisih (aktual − estimasi)"
-            value={formatCurrency(totalSelisih)}
-            valueClassName={
-              totalSelisih > 0
-                ? "text-rose-700"
-                : totalSelisih < 0
-                  ? "text-green-700"
-                  : undefined
-            }
-          />
-        </div>
-
-        <div className="mt-6 overflow-x-auto">
-          {modalRows.length === 0 ? (
-            <p className="text-sm text-slate-600">
-              Belum ada alamat proyek.{" "}
-              <Link href="/kontraktor" className="underline">
-                Kelola kontraktor
-              </Link>{" "}
-              untuk menambah proyek.
-            </p>
-          ) : (
-            <table className="w-full min-w-[720px] border-collapse text-left text-sm">
-              <thead>
-                <tr className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">
-                  <th className="px-3 py-2 font-medium">Alamat</th>
-                  <th className="px-3 py-2 font-medium">Kontraktor</th>
-                  <th className="px-3 py-2 font-medium text-right">Modal RAB</th>
-                  <th className="px-3 py-2 font-medium text-right">Modal Aktual</th>
-                  <th className="px-3 py-2 font-medium text-right">Selisih</th>
-                </tr>
-              </thead>
-              <tbody>
-                {modalRows.map((row) => {
-                  const selisih = row.modalAktual - row.modalEstimasi;
-                  return (
-                    <tr key={row.id} className="border-b border-slate-100">
-                      <td className="px-3 py-3">
-                        <Link
-                          href={`/proyek/${row.id}`}
-                          className="font-medium text-black hover:underline"
-                        >
-                          {row.alamat}
-                        </Link>
-                      </td>
-                      <td className="px-3 py-3 text-black">
-                        <Link
-                          href={`/kontraktor/${row.kontraktorId}`}
-                          className="hover:underline"
-                        >
-                          {row.kontraktorNama}
-                        </Link>
-                      </td>
-                      <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums text-black">
-                        {formatCurrency(row.modalEstimasi)}
-                      </td>
-                      <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums text-black">
-                        {formatCurrency(row.modalAktual)}
-                      </td>
-                      <td
-                        className={`whitespace-nowrap px-3 py-3 text-right font-medium tabular-nums ${
-                          selisih > 0
-                            ? "text-rose-700"
-                            : selisih < 0
-                              ? "text-green-700"
-                              : "text-black"
-                        }`}
-                      >
-                        {formatCurrency(selisih)}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          )}
-        </div>
-      </section>
-
-      <section className="mt-6 rounded-2xl border bg-white p-6 text-black shadow-sm">
-        <h2 className="text-lg font-semibold text-black">Mulai dari sini</h2>
-        <p className="mt-2 text-sm text-black">
-          Tambah kontraktor, kelola alamat proyek, isi biaya modal di item pekerjaan.
-        </p>
-        <Link
-          href="/kontraktor"
-          className="mt-6 inline-flex rounded-xl border border-slate-900 bg-slate-200 px-4 py-2.5 text-sm font-medium text-black"
-        >
-          Kelola Kontraktor →
-        </Link>
-      </section>
+      <OwnerDashboardFinance
+        uangMasuk={uangMasuk}
+        uangKeluar={uangKeluar}
+        pribadiTerpakai={pribadiTerpakai}
+        totalEstimasi={totalEstimasi}
+        totalAktual={totalAktual}
+        totalSelisih={totalSelisih}
+        modalRows={modalRows}
+      />
     </AppShell>
   );
 }

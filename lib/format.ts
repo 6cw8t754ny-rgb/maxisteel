@@ -1,15 +1,12 @@
-function normalizeNbsp(value: string) {
-  return value.replace(/\u00a0/g, " ");
-}
-
+/**
+ * Format Rupiah yang stabil di SSR + browser.
+ * Hindari `style: "currency"` — ICU Node vs browser bisa beda
+ * (`Rp 100.000.000` vs `Rp100.000.000`) dan memicu hydration mismatch.
+ */
 export function formatCurrency(value: number) {
-  return normalizeNbsp(
-    new Intl.NumberFormat("id-ID", {
-      style: "currency",
-      currency: "IDR",
-      maximumFractionDigits: 0,
-    }).format(value),
-  );
+  const n = Number(value);
+  if (!Number.isFinite(n)) return "Rp 0";
+  return `Rp ${formatNumberId(n)}`;
 }
 
 /** Format angka ribuan dengan titik, mis. 1000000 → "1.000.000" */
@@ -17,7 +14,11 @@ export function formatNumberId(value: number | string | null | undefined): strin
   if (value === "" || value === null || value === undefined) return "";
   const n = typeof value === "number" ? value : parseNumberId(String(value));
   if (!Number.isFinite(n)) return "";
-  return new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 }).format(n);
+  const abs = Math.abs(Math.trunc(n));
+  const grouped = abs
+    .toString()
+    .replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  return n < 0 ? `-${grouped}` : grouped;
 }
 
 /** Parse "1.000.000" / "1000000" / "Rp 1.000.000" → number */
