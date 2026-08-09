@@ -3,7 +3,8 @@
 import Link from "next/link";
 
 import { OwnerSecret } from "@/components/edit-auth/owner-secret";
-import { formatCurrency } from "@/lib/format";
+import type { OmsetBulananRow } from "@/lib/finance";
+import { formatCurrency, formatDate } from "@/lib/format";
 
 export type DashboardModalRow = {
   id: string;
@@ -14,6 +15,24 @@ export type DashboardModalRow = {
   modalAktual: number;
 };
 
+export type DashboardRekapPenawaran = {
+  penawaranId: string;
+  lokasiId: string;
+  nomor: string;
+  nama: string;
+  tanggal: string;
+  alamat: string;
+  kontraktorNama: string;
+  nilaiTotal: number;
+  terbayar: number;
+  sisa: number;
+  modalAktual: number;
+  margin: number;
+  jatuhTempo: string | null;
+  terlambat: boolean;
+  hariTerlambat: number;
+};
+
 type Props = {
   uangMasuk: number;
   uangKeluar: number;
@@ -22,6 +41,9 @@ type Props = {
   totalAktual: number;
   totalSelisih: number;
   modalRows: DashboardModalRow[];
+  omsetBulanan: OmsetBulananRow[];
+  bulanIniKey: string;
+  rekapPenawaran: DashboardRekapPenawaran[];
 };
 
 export function OwnerDashboardFinance({
@@ -32,7 +54,12 @@ export function OwnerDashboardFinance({
   totalAktual,
   totalSelisih,
   modalRows,
+  omsetBulanan,
+  bulanIniKey,
+  rekapPenawaran,
 }: Props) {
+  const omsetBulanIni = omsetBulanan.find((b) => b.bulanKey === bulanIniKey);
+
   return (
     <OwnerSecret
       lockedTitle="Ringkasan kas & modal — hanya pemilik"
@@ -66,6 +93,170 @@ export function OwnerDashboardFinance({
             }
           />
         </div>
+        {omsetBulanIni ? (
+          <p className="mt-4 text-sm text-black">
+            Bulan ini ({omsetBulanIni.label}): omset{" "}
+            <strong>{formatCurrency(omsetBulanIni.omset)}</strong> · keuntungan{" "}
+            <strong
+              className={
+                omsetBulanIni.keuntungan < 0 ? "text-rose-700" : "text-green-700"
+              }
+            >
+              {formatCurrency(omsetBulanIni.keuntungan)}
+            </strong>{" "}
+            · {omsetBulanIni.jumlahPenawaran} penawaran
+          </p>
+        ) : null}
+      </section>
+
+      <section className="mb-8 rounded-2xl border bg-white p-6 shadow-sm">
+        <h2 className="text-lg font-semibold text-black">
+          Omset &amp; keuntungan per bulan
+        </h2>
+        <p className="mt-1 text-sm text-slate-600">
+          Penawaran dikelompokkan menurut tanggal penawaran. Omset = total nilai
+          kontrak bulan itu; keuntungan = omset − modal aktual.
+        </p>
+        <div className="mt-6 overflow-x-auto">
+          {omsetBulanan.length === 0 ? (
+            <p className="text-sm text-slate-600">Belum ada penawaran.</p>
+          ) : (
+            <table className="w-full min-w-[640px] border-collapse text-left text-sm">
+              <thead>
+                <tr className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">
+                  <th className="px-3 py-2 font-medium">Bulan</th>
+                  <th className="px-3 py-2 font-medium text-right">Penawaran</th>
+                  <th className="px-3 py-2 font-medium text-right">Omset</th>
+                  <th className="px-3 py-2 font-medium text-right">Modal aktual</th>
+                  <th className="px-3 py-2 font-medium text-right">Keuntungan</th>
+                </tr>
+              </thead>
+              <tbody>
+                {omsetBulanan.map((b) => (
+                  <tr
+                    key={b.bulanKey}
+                    className={`border-b border-slate-100 ${
+                      b.bulanKey === bulanIniKey ? "bg-slate-50" : ""
+                    }`}
+                  >
+                    <td className="px-3 py-3 font-medium text-black">{b.label}</td>
+                    <td className="px-3 py-3 text-right tabular-nums text-black">
+                      {b.jumlahPenawaran}
+                    </td>
+                    <td className="px-3 py-3 text-right tabular-nums text-black">
+                      {formatCurrency(b.omset)}
+                    </td>
+                    <td className="px-3 py-3 text-right tabular-nums text-black">
+                      {formatCurrency(b.modalAktual)}
+                    </td>
+                    <td
+                      className={`px-3 py-3 text-right tabular-nums font-medium ${
+                        b.keuntungan < 0 ? "text-rose-700" : "text-green-700"
+                      }`}
+                    >
+                      {formatCurrency(b.keuntungan)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </section>
+
+      <section className="mb-8 rounded-2xl border bg-white p-6 shadow-sm">
+        <h2 className="text-lg font-semibold text-black">
+          Rekapitulasi proyek / penawaran
+        </h2>
+        <p className="mt-1 text-sm text-slate-600">
+          Nilai, terbayar, sisa, modal, dan margin per penawaran.
+        </p>
+        <div className="mt-6 overflow-x-auto">
+          {rekapPenawaran.length === 0 ? (
+            <p className="text-sm text-slate-600">
+              Belum ada penawaran.{" "}
+              <Link href="/kontraktor" className="underline">
+                Mulai dari kontraktor
+              </Link>
+              .
+            </p>
+          ) : (
+            <table className="w-full min-w-[960px] border-collapse text-left text-sm">
+              <thead>
+                <tr className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">
+                  <th className="px-3 py-2 font-medium">Penawaran</th>
+                  <th className="px-3 py-2 font-medium">Proyek</th>
+                  <th className="px-3 py-2 font-medium text-right">Nilai</th>
+                  <th className="px-3 py-2 font-medium text-right">Terbayar</th>
+                  <th className="px-3 py-2 font-medium text-right">Sisa</th>
+                  <th className="px-3 py-2 font-medium text-right">Modal aktual</th>
+                  <th className="px-3 py-2 font-medium text-right">Margin</th>
+                  <th className="px-3 py-2 font-medium">Jatuh tempo</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rekapPenawaran.map((row) => (
+                  <tr key={row.penawaranId} className="border-b border-slate-100">
+                    <td className="px-3 py-3">
+                      <Link
+                        href={`/proyek/${row.lokasiId}/penawaran/${row.penawaranId}`}
+                        className="font-medium text-black hover:underline"
+                      >
+                        {row.nama || row.nomor}
+                      </Link>
+                      <p className="text-xs text-slate-500">{row.nomor}</p>
+                    </td>
+                    <td className="px-3 py-3 text-black">
+                      <div>{row.alamat}</div>
+                      <p className="text-xs text-slate-500">{row.kontraktorNama}</p>
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">
+                      {formatCurrency(row.nilaiTotal)}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">
+                      {formatCurrency(row.terbayar)}
+                    </td>
+                    <td
+                      className={`whitespace-nowrap px-3 py-3 text-right font-medium tabular-nums ${
+                        row.sisa > 0 ? "text-amber-700" : "text-green-700"
+                      }`}
+                    >
+                      {formatCurrency(row.sisa)}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">
+                      {formatCurrency(row.modalAktual)}
+                    </td>
+                    <td
+                      className={`whitespace-nowrap px-3 py-3 text-right font-medium tabular-nums ${
+                        row.margin < 0 ? "text-rose-700" : "text-black"
+                      }`}
+                    >
+                      {formatCurrency(row.margin)}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-3 text-sm">
+                      {row.jatuhTempo ? (
+                        <span
+                          className={
+                            row.terlambat
+                              ? "font-medium text-rose-700"
+                              : "text-black"
+                          }
+                        >
+                          {formatDate(row.jatuhTempo)}
+                          {row.terlambat
+                            ? ` · +${row.hariTerlambat} hari`
+                            : ""}
+                        </span>
+                      ) : (
+                        <span className="text-slate-500">Belum invoice terbit</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
       </section>
 
       <section className="rounded-2xl border bg-white p-6 shadow-sm">
@@ -75,8 +266,7 @@ export function OwnerDashboardFinance({
           </h2>
           <p className="mt-1 text-sm text-slate-600">
             Estimasi = bahan RAB + ongkos · Aktual = bahan aktual + ongkos
-            (modal/biaya, bukan harga jual). Isi detail modal lewat Finance /
-            penawaran → tautan khusus pemilik.
+            (modal/biaya, bukan harga jual).
           </p>
         </div>
 

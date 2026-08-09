@@ -100,6 +100,7 @@ Satu proyek (`lokasi`) bisa punya banyak **penawaran**. Satu penawaran berisi be
 - **DP / cicilan / pelunasan** → tabel `pembayaran_penawaran` (`jenis`: `dp` | `pelunasan`)
 - **Invoice** → `invoice_penawaran` (satu dokumen utama per penawaran; status `terbit` = bobot invoice item Sudah). Nomor otomatis `INV` + 2 digit tahun + 2 digit bulan + 3 digit urutan (contoh `INV2608001`) — helper `lib/dokumen-nomor.ts`
 - **Cetak invoice A4** → kop surat PDF global di `pengaturan_dokumen.kop_invoice_url` (upload di `/pengaturan/kop-invoice`). Preview = gabungan kop + tabel item (`lib/invoice-pdf.ts` / pdf-lib). **Cetak & kunci** mengisi `invoice_penawaran.dicetak_at`; edit/cetak ulang butuh sandi pemilik (buka kunci = `dicetak_at` null). Surat jalan (dot matrix) belum termasuk.
+- **Omset & keuntungan per bulan** + **rekap penawaran** → di Dashboard `/` (sandi pemilik). Penawaran digroup by `penawaran.tanggal` (YYYY-MM). Omset = Σ `nilai_total`; keuntungan = omset − Σ modal aktual (`lib/finance.ts` `rekapOmsetPerBulan`). `/finance` fokus fokusuhan kas, piutang, jatuh tempo.
 - **Jatuh tempo** → otomatis **7 hari setelah `invoice_penawaran.tanggal`** saat status `terbit` (helper `lib/finance.ts`). Belum lunas + lewat jatuh tempo muncul di `/finance`
 - **Surat jalan** → `surat_jalan` + `surat_jalan_item` (bisa link ke item pekerjaan). Nomor sama pola invoice, prefiks `SJ` (contoh `SJ2608001`)
 

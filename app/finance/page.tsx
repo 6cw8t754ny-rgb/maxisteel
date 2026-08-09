@@ -219,12 +219,10 @@ export default async function FinancePage() {
       return b.sisa - a.sisa;
     });
 
-  const rekapRows = [...rows].sort((a, b) => b.nilaiTotal - a.nilaiTotal);
-
   return (
     <AppShell
       title="Finance"
-      description="Kas, piutang, jatuh tempo (invoice + 7 hari), dan rekapitulasi proyek."
+      description="Kas, piutang, dan jatuh tempo (invoice + 7 hari). Omset bulanan & rekap penawaran ada di Dashboard."
     >
       <OwnerFinanceGate>
       <section className="mb-8 rounded-2xl border bg-white p-6 shadow-sm">
@@ -252,7 +250,11 @@ export default async function FinancePage() {
         <p className="mt-4 text-sm text-slate-600">
           Nilai seluruh penawaran: {formatCurrency(totalNilai)} ·{" "}
           {terlambatRows.length} jatuh tempo · {belumLunasRows.length} belum
-          lunas
+          lunas. Omset bulanan &amp; rekap penawaran ada di{" "}
+          <Link href="/" className="underline">
+            Dashboard
+          </Link>
+          .
         </p>
       </section>
 
@@ -274,7 +276,7 @@ export default async function FinancePage() {
         </div>
       </section>
 
-      <section className="mb-8 rounded-2xl border bg-white p-6 shadow-sm">
+      <section className="rounded-2xl border bg-white p-6 shadow-sm">
         <h2 className="text-lg font-semibold text-black">Piutang — belum lunas</h2>
         <p className="mt-1 text-sm text-slate-600">
           Semua penawaran dengan sisa tagihan &gt; 0 (termasuk yang belum
@@ -285,101 +287,6 @@ export default async function FinancePage() {
             <p className="text-sm text-slate-600">Semua penawaran sudah lunas.</p>
           ) : (
             <FinanceTable rows={belumLunasRows} showTerlambat />
-          )}
-        </div>
-      </section>
-
-      <section className="rounded-2xl border bg-white p-6 shadow-sm">
-        <h2 className="text-lg font-semibold text-black">
-          Rekapitulasi proyek / penawaran
-        </h2>
-        <p className="mt-1 text-sm text-slate-600">
-          Nilai, terbayar, sisa, modal, dan margin per penawaran.
-        </p>
-        <div className="mt-6 overflow-x-auto">
-          {rekapRows.length === 0 ? (
-            <p className="text-sm text-slate-600">
-              Belum ada penawaran.{" "}
-              <Link href="/kontraktor" className="underline">
-                Mulai dari kontraktor
-              </Link>
-              .
-            </p>
-          ) : (
-            <table className="w-full min-w-[960px] border-collapse text-left text-sm">
-              <thead>
-                <tr className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">
-                  <th className="px-3 py-2 font-medium">Penawaran</th>
-                  <th className="px-3 py-2 font-medium">Proyek</th>
-                  <th className="px-3 py-2 font-medium text-right">Nilai</th>
-                  <th className="px-3 py-2 font-medium text-right">Terbayar</th>
-                  <th className="px-3 py-2 font-medium text-right">Sisa</th>
-                  <th className="px-3 py-2 font-medium text-right">Modal aktual</th>
-                  <th className="px-3 py-2 font-medium text-right">Margin</th>
-                  <th className="px-3 py-2 font-medium">Jatuh tempo</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rekapRows.map((row) => (
-                  <tr key={row.penawaranId} className="border-b border-slate-100">
-                    <td className="px-3 py-3">
-                      <Link
-                        href={`/proyek/${row.lokasiId}/penawaran/${row.penawaranId}`}
-                        className="font-medium text-black hover:underline"
-                      >
-                        {row.nama || row.nomor}
-                      </Link>
-                      <p className="text-xs text-slate-500">{row.nomor}</p>
-                    </td>
-                    <td className="px-3 py-3 text-black">
-                      <div>{row.alamat}</div>
-                      <p className="text-xs text-slate-500">{row.kontraktorNama}</p>
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">
-                      {formatCurrency(row.nilaiTotal)}
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">
-                      {formatCurrency(row.terbayar)}
-                    </td>
-                    <td
-                      className={`whitespace-nowrap px-3 py-3 text-right font-medium tabular-nums ${
-                        row.sisa > 0 ? "text-amber-700" : "text-green-700"
-                      }`}
-                    >
-                      {formatCurrency(row.sisa)}
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">
-                      {formatCurrency(row.modalAktual)}
-                    </td>
-                    <td
-                      className={`whitespace-nowrap px-3 py-3 text-right font-medium tabular-nums ${
-                        row.margin < 0 ? "text-rose-700" : "text-black"
-                      }`}
-                    >
-                      {formatCurrency(row.margin)}
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-3 text-sm">
-                      {row.jatuhTempo ? (
-                        <span
-                          className={
-                            row.terlambat
-                              ? "font-medium text-rose-700"
-                              : "text-black"
-                          }
-                        >
-                          {formatDate(row.jatuhTempo)}
-                          {row.terlambat
-                            ? ` · +${row.hariTerlambat} hari`
-                            : ""}
-                        </span>
-                      ) : (
-                        <span className="text-slate-500">Belum invoice terbit</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
           )}
         </div>
       </section>

@@ -3,6 +3,89 @@ import { todayLocalISO } from "@/lib/format";
 /** Jatuh tempo = 7 hari setelah tanggal invoice terbit. */
 export const HARI_JATUH_TEMPO_SETELAH_INVOICE = 7;
 
+const BULAN_ID = [
+  "Januari",
+  "Februari",
+  "Maret",
+  "April",
+  "Mei",
+  "Juni",
+  "Juli",
+  "Agustus",
+  "September",
+  "Oktober",
+  "November",
+  "Desember",
+];
+
+/** Ambil YYYY-MM dari tanggal ISO. */
+export function bulanKeyDariTanggal(tanggalISO: string): string | null {
+  const m = /^(\d{4})-(\d{2})/.exec(tanggalISO.trim());
+  if (!m) return null;
+  return `${m[1]}-${m[2]}`;
+}
+
+export function labelBulanId(bulanKey: string): string {
+  const m = /^(\d{4})-(\d{2})$/.exec(bulanKey);
+  if (!m) return bulanKey;
+  const nama = BULAN_ID[Number(m[2]) - 1] ?? m[2];
+  return `${nama} ${m[1]}`;
+}
+
+export type OmsetBulananRow = {
+  bulanKey: string;
+  label: string;
+  jumlahPenawaran: number;
+  /** Σ nilai_total penawaran di bulan itu (tanggal penawaran). */
+  omset: number;
+  modalAktual: number;
+  /** Omset − modal aktual. */
+  keuntungan: number;
+};
+
+/**
+ * Kumpulkan penawaran per bulan kalender (berdasarkan tanggal penawaran).
+ * Omset = nilai kontrak; keuntungan = omset − modal aktual.
+ */
+export function rekapOmsetPerBulan(
+  rows: {
+    tanggal: string;
+    nilaiTotal: number;
+    modalAktual: number;
+  }[],
+): OmsetBulananRow[] {
+  const map = new Map<
+    string,
+    { jumlahPenawaran: number; omset: number; modalAktual: number }
+  >();
+
+  for (const row of rows) {
+    const key = bulanKeyDariTanggal(row.tanggal);
+    if (!key) continue;
+    const prev = map.get(key) ?? {
+      jumlahPenawaran: 0,
+      omset: 0,
+      modalAktual: 0,
+    };
+    map.set(key, {
+      jumlahPenawaran: prev.jumlahPenawaran + 1,
+      omset: prev.omset + Number(row.nilaiTotal || 0),
+      modalAktual: prev.modalAktual + Number(row.modalAktual || 0),
+    });
+  }
+
+  return Array.from(map.entries())
+    .sort((a, b) => b[0].localeCompare(a[0]))
+    .map(([bulanKey, v]) => ({
+      bulanKey,
+      label: labelBulanId(bulanKey),
+      jumlahPenawaran: v.jumlahPenawaran,
+      omset: v.omset,
+      modalAktual: v.modalAktual,
+      keuntungan: v.omset - v.modalAktual,
+    }));
+}
+
 export function addDaysISO(isoDate: string, days: number): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(isoDate.trim());
   if (!m) return isoDate;
