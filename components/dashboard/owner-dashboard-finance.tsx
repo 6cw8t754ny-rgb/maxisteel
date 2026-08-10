@@ -28,6 +28,8 @@ export type DashboardRekapPenawaran = {
   sisa: number;
   modalAktual: number;
   margin: number;
+  /** Invoice penawaran sudah terbit (dipakai untuk tampil margin & jatuh tempo). */
+  invoicePelunasanKeluar: boolean;
   jatuhTempo: string | null;
   terlambat: boolean;
   hariTerlambat: number;
@@ -169,7 +171,10 @@ export function OwnerDashboardFinance({
           Rekapitulasi proyek / penawaran
         </h2>
         <p className="mt-1 text-sm text-slate-600">
-          Nilai, terbayar, sisa, modal, dan margin per penawaran.
+          Nilai, terbayar, sisa, dan modal per penawaran. Margin &amp; jatuh tempo
+          muncul setelah <strong>invoice pelunasan</strong> PDF/cetak (bukan
+          invoice utama/cicilan). Jatuh tempo = tanggal invoice pelunasan + 7
+          hari.
         </p>
         <div className="mt-6 overflow-x-auto">
           {rekapPenawaran.length === 0 ? (
@@ -228,13 +233,17 @@ export function OwnerDashboardFinance({
                     </td>
                     <td
                       className={`whitespace-nowrap px-3 py-3 text-right font-medium tabular-nums ${
-                        row.margin < 0 ? "text-rose-700" : "text-black"
+                        row.invoicePelunasanKeluar && row.margin < 0
+                          ? "text-rose-700"
+                          : "text-black"
                       }`}
                     >
-                      {formatCurrency(row.margin)}
+                      {row.invoicePelunasanKeluar
+                        ? formatCurrency(row.margin)
+                        : "—"}
                     </td>
                     <td className="whitespace-nowrap px-3 py-3 text-sm">
-                      {row.jatuhTempo ? (
+                      {row.invoicePelunasanKeluar && row.jatuhTempo ? (
                         <span
                           className={
                             row.terlambat
@@ -248,7 +257,7 @@ export function OwnerDashboardFinance({
                             : ""}
                         </span>
                       ) : (
-                        <span className="text-slate-500">Belum invoice terbit</span>
+                        <span className="text-slate-500">—</span>
                       )}
                     </td>
                   </tr>

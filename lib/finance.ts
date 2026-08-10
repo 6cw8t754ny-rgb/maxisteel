@@ -1,3 +1,4 @@
+import type { InvoicePenawaran } from "@/lib/database.types";
 import { todayLocalISO } from "@/lib/format";
 
 /** Jatuh tempo = 7 hari setelah tanggal invoice terbit. */
@@ -95,6 +96,34 @@ export function addDaysISO(isoDate: string, days: number): string {
   const mo = String(d.getMonth() + 1).padStart(2, "0");
   const day = String(d.getDate()).padStart(2, "0");
   return `${y}-${mo}-${day}`;
+}
+
+/** Invoice pelunasan “keluar” = jenis pelunasan + sudah PDF/cetak. */
+export function invoicePelunasanSudahKeluar(
+  inv:
+    | (Pick<InvoicePenawaran, "pdf_dibuat_at" | "dicetak_at"> & {
+        jenis?: InvoicePenawaran["jenis"] | null;
+      })
+    | null
+    | undefined,
+): boolean {
+  if (!inv) return false;
+  if (inv.jenis && inv.jenis !== "pelunasan") return false;
+  return Boolean(inv.pdf_dibuat_at || inv.dicetak_at);
+}
+
+/** Ambil invoice pelunasan dari daftar (paling baru). */
+export function pilihInvoicePelunasan(
+  invoices: InvoicePenawaran[],
+): InvoicePenawaran | null {
+  const list = invoices
+    .filter((i) => i.jenis === "pelunasan" && i.status === "terbit")
+    .sort(
+      (a, b) =>
+        b.tanggal.localeCompare(a.tanggal) ||
+        b.created_at.localeCompare(a.created_at),
+    );
+  return list[0] ?? null;
 }
 
 /** Tanggal jatuh tempo dari tanggal invoice (keluar). */

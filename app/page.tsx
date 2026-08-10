@@ -11,8 +11,10 @@ import type {
 } from "@/lib/database.types";
 import {
   hariTerlambat,
+  invoicePelunasanSudahKeluar,
   isLewatJatuhTempo,
   jatuhTempoDariInvoice,
+  pilihInvoicePelunasan,
   rekapOmsetPerBulan,
   uangPribadiTerpakai,
 } from "@/lib/finance";
@@ -20,6 +22,8 @@ import { todayLocalISO } from "@/lib/format";
 import { groupByPekerjaanId, hitungModalItem } from "@/lib/modal";
 import { ringkasanKeuanganPenawaran } from "@/lib/penawaran";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+
+export const dynamic = "force-dynamic";
 
 type LokasiModalRow = {
   id: string;
@@ -79,13 +83,12 @@ export default async function DashboardPage() {
     pembayaranByPenawaran.set(row.penawaran_id, list);
   }
 
-  const invoiceTerbitByPenawaran = new Map<string, InvoicePenawaran>();
+  /** Invoice terbit per penawaran (paling baru jika lebih dari satu). */
+  const invoicesByPenawaran = new Map<string, InvoicePenawaran[]>();
   for (const row of (invoiceRes.data ?? []) as InvoicePenawaran[]) {
-    if (row.status !== "terbit") continue;
-    const prev = invoiceTerbitByPenawaran.get(row.penawaran_id);
-    if (!prev || row.tanggal > prev.tanggal || row.created_at > prev.created_at) {
-      invoiceTerbitByPenawaran.set(row.penawaran_id, row);
-    }
+    const list = invoicesByPenawaran.get(row.penawaran_id) ?? [];
+    list.push(row);
+    invoicesByPenawaran.set(row.penawaran_id, list);
   }
 
   const penawaranList = penawaranRes.data ?? [];
@@ -168,9 +171,12 @@ export default async function DashboardPage() {
         modalRAB: 0,
         modalAktual: 0,
       };
-      const invoice = invoiceTerbitByPenawaran.get(p.id) ?? null;
-      const jatuhTempo = invoice
-        ? jatuhTempoDariInvoice(invoice.tanggal)
+      const invoice = pilihInvoicePelunasan(
+        invoicesByPenawaran.get(p.id) ?? [],
+      );
+      const invoicePelunasanKeluar = invoicePelunasanSudahKeluar(invoice);
+      const jatuhTempo = invoicePelunasanKeluar
+        ? jatuhTempoDariInvoice(invoice!.tanggal)
         : null;
       const terlambat =
         Boolean(jatuhTempo) &&
@@ -190,6 +196,7 @@ export default async function DashboardPage() {
         sisa: ringkas.sisaTagihan,
         modalAktual: modal.modalAktual,
         margin: ringkas.nilaiTotal - modal.modalAktual,
+        invoicePelunasanKeluar,
         jatuhTempo,
         terlambat,
         hariTerlambat:
@@ -245,7 +252,7 @@ export default async function DashboardPage() {
 
   return (
     <AppShell
-      title="Dashboard"
+      title="Management"
       description="Ringkasan proyek MaxiSteel — kontrak, lokasi, kas, omset, dan modal."
     >
       <div className="mb-8 grid gap-4 sm:grid-cols-3">

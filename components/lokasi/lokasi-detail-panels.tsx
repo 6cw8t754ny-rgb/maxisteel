@@ -4,14 +4,14 @@ import Link from "next/link";
 
 type Props = { lokasiId: string };
 
-/** Panel lama diganti alur Penawaran. DP/cicilan/invoice/SJ ada di detail penawaran. */
+/** Panel lama diganti alur Penawaran. DP/invoice/SJ ada di Modal. */
 export function LokasiDetailPanels({ lokasiId }: Props) {
   return (
     <div className="rounded-2xl border bg-white p-6 shadow-sm">
       <h2 className="text-lg font-semibold text-black">Penawaran & keuangan</h2>
       <p className="mt-2 text-sm text-black">
         Downpayment, cicilan, pelunasan, invoice, dan surat jalan sekarang dikelola per{" "}
-        <strong>penawaran</strong>, bukan per lokasi.
+        <strong>penawaran</strong> di Modal, bukan per lokasi.
       </p>
       <Link
         href={`/proyek/${lokasiId}`}

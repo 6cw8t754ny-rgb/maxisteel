@@ -2,6 +2,8 @@ import { AppShell } from "@/components/app-shell";
 import { KontraktorManager } from "@/components/kontraktor/kontraktor-manager";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
+export const dynamic = "force-dynamic";
+
 export default async function KontraktorPage() {
   const supabase = createSupabaseServerClient();
 

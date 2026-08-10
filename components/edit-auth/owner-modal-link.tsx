@@ -19,7 +19,7 @@ export function OwnerModalLink({ penawaranId }: Props) {
       href={`/modal/${penawaranId}`}
       className="rounded-xl border border-slate-900 bg-slate-200 px-3 py-2 text-sm font-medium text-black"
     >
-      Isi modal (pemilik) →
+      Isi modal →
     </Link>
   );
 }

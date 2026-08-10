@@ -154,27 +154,55 @@ export function pesanBlokirLanjutTahap(
   return `Set tahap ${labelTahap(tahapSaatIni)} ke Selesai terlebih dahulu untuk lanjut ke ${labelTahap(next)}.`;
 }
 
-/** Sementara tidak dikunci — status bisa diganti bebas ke arah mana pun. */
 export function statusBolehDipilih(_current: StatusTahap, _target: StatusTahap): boolean {
   return true;
 }
 
-/** Sementara tidak dikunci — semua tahap bisa diubah tanpa urutan. */
+/**
+ * Alur jasa+bahan: gambar (Drafter) → perakitan → pemasangan → finishing (Produksi).
+ * Tidak boleh loncat / isi progres tahap berikutnya sebelum sebelumnya Selesai.
+ */
 export function tahapStageBolehDiubah(
-  _tipe: TipePekerjaan,
+  tipe: TipePekerjaan,
   _tahapSaatIni: TahapPekerjaan,
   stageKey: keyof PekerjaanStages,
   stages: PekerjaanStages,
 ): boolean {
-  return Boolean(stages[stageKey]);
+  if (!stages[stageKey]) return false;
+  if (tipe !== "jasa_bahan") return true;
+
+  if (stageKey === "gambarKerja") return false; // hanya via Gambar Drafter
+  if (stageKey === "perakitan") {
+    return stages.gambarKerja?.status === "lengkap";
+  }
+  if (stageKey === "pemasangan") {
+    return stages.perakitan?.status === "lengkap";
+  }
+  if (stageKey === "finishing") {
+    return stages.pemasangan?.status === "lengkap";
+  }
+  return true;
 }
 
 export function pesanBlokirUbahTahap(
-  _tipe: TipePekerjaan,
+  tipe: TipePekerjaan,
   _tahapSaatIni: TahapPekerjaan,
-  _stageKey: keyof PekerjaanStages,
-  _stages: PekerjaanStages,
+  stageKey: keyof PekerjaanStages,
+  stages: PekerjaanStages,
 ): string | null {
+  if (tipe !== "jasa_bahan") return null;
+  if (stageKey === "gambarKerja") {
+    return "Gambar Kerja hanya diubah di dashboard Gambar Drafter.";
+  }
+  if (stageKey === "perakitan" && stages.gambarKerja?.status !== "lengkap") {
+    return "Selesaikan Gambar Kerja di Gambar Drafter dulu sebelum Perakitan.";
+  }
+  if (stageKey === "pemasangan" && stages.perakitan?.status !== "lengkap") {
+    return "Set Perakitan ke Selesai dulu sebelum Pemasangan.";
+  }
+  if (stageKey === "finishing" && stages.pemasangan?.status !== "lengkap") {
+    return "Set Pemasangan ke Selesai dulu sebelum Finishing.";
+  }
   return null;
 }
 
@@ -186,16 +214,60 @@ export async function updateStageStatus(
 ) {
   const persentase = persentaseDariStatus(status);
 
+  let result;
   switch (table) {
     case "pengerjaan_jasa":
-      return supabase.from("pengerjaan_jasa").update({ persentase, status }).eq("id", id);
+      result = await supabase
+        .from("pengerjaan_jasa")
+        .update({ persentase, status })
+        .eq("id", id);
+      break;
     case "gambar_kerja":
-      return supabase.from("gambar_kerja").update({ persentase, status }).eq("id", id);
+      result = await supabase
+        .from("gambar_kerja")
+        .update({ persentase, status })
+        .eq("id", id);
+      break;
     case "perakitan":
-      return supabase.from("perakitan").update({ persentase, status }).eq("id", id);
+      result = await supabase
+        .from("perakitan")
+        .update({ persentase, status })
+        .eq("id", id);
+      break;
     case "pemasangan":
-      return supabase.from("pemasangan").update({ persentase, status }).eq("id", id);
+      result = await supabase
+        .from("pemasangan")
+        .update({ persentase, status })
+        .eq("id", id);
+      break;
     case "finishing":
-      return supabase.from("finishing").update({ persentase, status }).eq("id", id);
+      result = await supabase
+        .from("finishing")
+        .update({ persentase, status })
+        .eq("id", id);
+      break;
   }
+
+  if (result.error) return result;
+
+  // Sync antrian jadwal tim tukang saat gambar/finishing berubah
+  if (table === "gambar_kerja" || table === "finishing") {
+    const { markJadwalSiapAndReschedule, rescheduleAllJadwal } = await import(
+      "@/lib/jadwal-reschedule"
+    );
+    const { data: row } = await supabase
+      .from(table)
+      .select("pekerjaan_id")
+      .eq("id", id)
+      .maybeSingle();
+    if (row?.pekerjaan_id) {
+      if (table === "gambar_kerja" && status === "lengkap") {
+        await markJadwalSiapAndReschedule(supabase, row.pekerjaan_id);
+      } else {
+        await rescheduleAllJadwal(supabase);
+      }
+    }
+  }
+
+  return result;
 }

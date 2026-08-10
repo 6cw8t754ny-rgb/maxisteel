@@ -71,8 +71,11 @@ export default async function ModalPemilikPage({ params }: Props) {
       description={`${kontraktor?.nama ?? "Kontraktor"} / ${lokasi.alamat} / ${penawaran.nama || penawaran.nomor}`}
     >
       <div className="mb-4 flex flex-wrap gap-3 text-sm">
+        <Link href="/modal" className="text-black underline">
+          ← List Modal
+        </Link>
         <Link href="/" className="text-black underline">
-          ← Dashboard
+          Management
         </Link>
         <Link
           href={`/proyek/${lokasi.id}/penawaran/${penawaran.id}`}

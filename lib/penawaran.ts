@@ -87,7 +87,7 @@ export function labelStatusSuratJalan(status: string) {
 }
 
 export function labelJenisPembayaran(jenis: PembayaranPenawaran["jenis"]) {
-  if (jenis === "dp") return "Cicilan DP";
+  if (jenis === "dp") return "Downpayment";
   if (jenis === "cicilan_bertahap") return "Cicilan Bertahap";
   return "Pelunasan";
 }
@@ -96,16 +96,40 @@ export const OPSI_JENIS_PEMBAYARAN: {
   value: PembayaranPenawaran["jenis"];
   label: string;
 }[] = [
-  { value: "dp", label: "Cicilan DP" },
+  { value: "dp", label: "Downpayment" },
   { value: "cicilan_bertahap", label: "Cicilan Bertahap" },
   { value: "pelunasan", label: "Pelunasan" },
 ];
 
-/** Invoice penawaran terbit → bobot invoice item = Sudah. */
+/** Invoice utama/cicilan terbit → bobot invoice item = Sudah. */
 export function opsiInvoiceDariDokumen(
-  invoice: Pick<InvoicePenawaran, "status"> | null | undefined,
+  invoices:
+    | Pick<InvoicePenawaran, "status" | "jenis">
+    | Pick<InvoicePenawaran, "status" | "jenis">[]
+    | null
+    | undefined,
 ): "belum" | "sudah" {
-  return invoice?.status === "terbit" ? "sudah" : "belum";
+  const list = Array.isArray(invoices)
+    ? invoices
+    : invoices
+      ? [invoices]
+      : [];
+  const ada = list.some(
+    (inv) =>
+      inv.status === "terbit" &&
+      (inv.jenis === "utama" ||
+        inv.jenis === "cicilan" ||
+        /* data lama tanpa jenis di cache */ !inv.jenis),
+  );
+  return ada ? "sudah" : "belum";
+}
+
+export function labelJenisInvoice(
+  jenis: InvoicePenawaran["jenis"] | null | undefined,
+): string {
+  if (jenis === "cicilan") return "Cicilan";
+  if (jenis === "pelunasan") return "Pelunasan";
+  return "Utama";
 }
 
 /** Pelunasan lunas di penawaran → bobot pelunasan item = Sudah. */

@@ -3,10 +3,13 @@ import Link from "next/link";
 import { EditAuthBanner } from "@/components/edit-auth/edit-auth-banner";
 
 const navItems = [
-  { href: "/", label: "Dashboard" },
-  { href: "/produksi", label: "Produksi" },
-  { href: "/finance", label: "Finance" },
+  { href: "/", label: "Management" },
   { href: "/kontraktor", label: "Kontraktor" },
+  { href: "/modal", label: "Modal" },
+  { href: "/finance", label: "Finance" },
+  { href: "/produksi", label: "Produksi" },
+  { href: "/gambar-drafter", label: "Gambar Drafter" },
+  { href: "/jadwal-produksi", label: "Jadwal Produksi" },
   { href: "/pengaturan/kop-invoice", label: "Kop Invoice" },
 ];
 
@@ -19,7 +22,7 @@ type AppShellProps = {
 export function AppShell({ title, description, children }: AppShellProps) {
   return (
     <div className="min-h-full bg-slate-100">
-      <header className="border-b border-slate-200 bg-white">
+      <header className="border-b border-slate-200 bg-white print:hidden">
         <div className="mx-auto max-w-7xl px-6 py-6">
           <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
             <div>
@@ -44,7 +47,9 @@ export function AppShell({ title, description, children }: AppShellProps) {
           </div>
         </div>
       </header>
-      <main className="mx-auto max-w-7xl px-6 py-8">{children}</main>
+      <main className="mx-auto max-w-7xl px-6 py-8 print:max-w-none print:px-0 print:py-0">
+        {children}
+      </main>
     </div>
   );
 }

@@ -40,7 +40,7 @@ export default async function PenawaranDetailPage({ params }: Props) {
       .select("*")
       .eq("penawaran_id", penawaranId)
       .order("tanggal_bayar", { ascending: false }),
-    supabase.from("invoice_penawaran").select("*").eq("penawaran_id", penawaranId).maybeSingle(),
+    supabase.from("invoice_penawaran").select("*").eq("penawaran_id", penawaranId),
     supabase
       .from("surat_jalan")
       .select("*")
@@ -76,7 +76,7 @@ export default async function PenawaranDetailPage({ params }: Props) {
   return (
     <AppShell
       title="Detail Penawaran"
-      description="Keuangan, invoice, surat jalan, dan item pekerjaan untuk penawaran ini."
+      description="Item pekerjaan untuk penawaran ini. Pembayaran, invoice & surat jalan di Modal."
     >
       <PenawaranDetailManager
         lokasiId={lokasi.id}
@@ -86,7 +86,8 @@ export default async function PenawaranDetailPage({ params }: Props) {
         kontraktorId={lokasi.kontraktor_id}
         initialPenawaran={penawaran}
         initialPembayaran={pembayaranRes.data ?? []}
-        initialInvoice={invoiceRes.data ?? null}
+        initialInvoice={null}
+        initialInvoices={(invoiceRes.data ?? []) as import("@/lib/database.types").InvoicePenawaran[]}
         initialSuratJalan={suratJalan}
         initialPekerjaan={pekerjaanList}
         initialStagesByPekerjaan={Object.fromEntries(stageEntries)}

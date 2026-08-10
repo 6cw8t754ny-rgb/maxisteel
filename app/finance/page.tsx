@@ -10,14 +10,18 @@ import type {
 } from "@/lib/database.types";
 import {
   hariTerlambat,
+  invoicePelunasanSudahKeluar,
   isLewatJatuhTempo,
   jatuhTempoDariInvoice,
+  pilihInvoicePelunasan,
   uangPribadiTerpakai,
 } from "@/lib/finance";
 import { formatCurrency, formatDate, todayLocalISO } from "@/lib/format";
 import { groupByPekerjaanId, hitungModalItem } from "@/lib/modal";
 import { ringkasanKeuanganPenawaran } from "@/lib/penawaran";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+
+export const dynamic = "force-dynamic";
 
 type FinanceRow = {
   penawaranId: string;
@@ -80,14 +84,12 @@ export default async function FinancePage() {
     pembayaranByPenawaran.set(row.penawaran_id, list);
   }
 
-  /** Invoice terbit per penawaran (paling baru jika lebih dari satu). */
-  const invoiceTerbitByPenawaran = new Map<string, InvoicePenawaran>();
+  /** Invoice pelunasan per penawaran (untuk jatuh tempo / margin). */
+  const invoicesByPenawaran = new Map<string, InvoicePenawaran[]>();
   for (const row of (invoiceRes.data ?? []) as InvoicePenawaran[]) {
-    if (row.status !== "terbit") continue;
-    const prev = invoiceTerbitByPenawaran.get(row.penawaran_id);
-    if (!prev || row.tanggal > prev.tanggal || row.created_at > prev.created_at) {
-      invoiceTerbitByPenawaran.set(row.penawaran_id, row);
-    }
+    const list = invoicesByPenawaran.get(row.penawaran_id) ?? [];
+    list.push(row);
+    invoicesByPenawaran.set(row.penawaran_id, list);
   }
 
   const penawaranIds = (penawaranRes.data ?? []).map((p) => p.id);
@@ -165,9 +167,10 @@ export default async function FinancePage() {
       pembayaran,
     );
     const modal = modalByPenawaran.get(p.id) ?? { modalRAB: 0, modalAktual: 0 };
-    const invoice = invoiceTerbitByPenawaran.get(p.id) ?? null;
-    const jatuhTempo = invoice
-      ? jatuhTempoDariInvoice(invoice.tanggal)
+    const invoice = pilihInvoicePelunasan(invoicesByPenawaran.get(p.id) ?? []);
+    const invoiceKeluar = invoicePelunasanSudahKeluar(invoice);
+    const jatuhTempo = invoiceKeluar
+      ? jatuhTempoDariInvoice(invoice!.tanggal)
       : null;
     const terlambat =
       Boolean(jatuhTempo) &&
@@ -222,7 +225,7 @@ export default async function FinancePage() {
   return (
     <AppShell
       title="Finance"
-      description="Kas, piutang, dan jatuh tempo (invoice + 7 hari). Omset bulanan & rekap penawaran ada di Dashboard."
+      description="Kas, piutang, dan jatuh tempo (invoice + 7 hari). Omset bulanan & rekap penawaran ada di Management."
     >
       <OwnerFinanceGate>
       <section className="mb-8 rounded-2xl border bg-white p-6 shadow-sm">
@@ -252,7 +255,7 @@ export default async function FinancePage() {
           {terlambatRows.length} jatuh tempo · {belumLunasRows.length} belum
           lunas. Omset bulanan &amp; rekap penawaran ada di{" "}
           <Link href="/" className="underline">
-            Dashboard
+            Management
           </Link>
           .
         </p>

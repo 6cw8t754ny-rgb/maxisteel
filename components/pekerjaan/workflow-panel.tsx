@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { CatDasarBahanPicker } from "@/components/pekerjaan/cat-dasar-bahan-picker";
@@ -52,7 +53,6 @@ import {
   type TipePerakitan,
 } from "@/lib/workflow";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
-import Link from "next/link";
 
 type Props = { pekerjaanId: string };
 
@@ -63,7 +63,7 @@ export function WorkflowPanel({ pekerjaanId }: Props) {
   const [penawaranFinance, setPenawaranFinance] = useState<{
     penawaran: Penawaran;
     pembayaran: PembayaranPenawaran[];
-    invoice: InvoicePenawaran | null;
+    invoices: InvoicePenawaran[];
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -89,14 +89,13 @@ export function WorkflowPanel({ pekerjaanId }: Props) {
         supabase
           .from("invoice_penawaran")
           .select("*")
-          .eq("penawaran_id", pk.penawaran_id)
-          .maybeSingle(),
+          .eq("penawaran_id", pk.penawaran_id),
       ]);
       if (pn.data) {
         setPenawaranFinance({
           penawaran: pn.data,
           pembayaran: pb.data ?? [],
-          invoice: iv.data ?? null,
+          invoices: (iv.data ?? []) as InvoicePenawaran[],
         });
       } else {
         setPenawaranFinance(null);
@@ -325,7 +324,7 @@ export function WorkflowPanel({ pekerjaanId }: Props) {
     ? opsiPelunasanDariRingkasan(ringkasan)
     : pelunasanAtauBelum(pekerjaan.pelunasan_pembayaran);
   const invoice = usePenawaranKeuangan
-    ? opsiInvoiceDariDokumen(penawaranFinance!.invoice)
+    ? opsiInvoiceDariDokumen(penawaranFinance!.invoices)
     : invoiceAtauBelum(pekerjaan.invoice);
   const opsiDownpayment = usePenawaranKeuangan
     ? opsiDownpaymentDariRingkasan(ringkasan)
@@ -365,10 +364,10 @@ export function WorkflowPanel({ pekerjaanId }: Props) {
             <strong>{pelunasan === "sudah" ? "Sudah" : "Belum"}</strong>
           </p>
           <Link
-            href={`/proyek/${pekerjaan.lokasi_id}/penawaran/${pekerjaan.penawaran_id}`}
+            href={`/modal/proyek/${pekerjaan.lokasi_id}`}
             className="mt-3 inline-block text-sm text-black underline"
           >
-            Kelola DP / invoice / pelunasan di penawaran →
+            Kelola DP / invoice / pelunasan di Modal →
           </Link>
         </section>
       ) : (
@@ -425,13 +424,24 @@ export function WorkflowPanel({ pekerjaanId }: Props) {
           </section>
 
           {stages.gambarKerja ? (
-            <StageCard
-              title="Gambar Kerja"
-              status={stages.gambarKerja.status}
-              onChange={(status) =>
-                updateStatus("gambar_kerja", "gambarKerja", stages.gambarKerja!.id, status)
-              }
-            />
+            <section className="rounded-2xl border bg-white p-6 shadow-sm">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="font-semibold text-black">Gambar Kerja</h3>
+                  <p className="mt-0.5 text-sm text-black">
+                    Status mengikuti antrian{" "}
+                    <Link href="/gambar-drafter" className="underline">
+                      Gambar Drafter
+                    </Link>
+                    . Ubah di sana.
+                  </p>
+                </div>
+                <StatusBadge
+                  status={stages.gambarKerja.status}
+                  variant="tahap"
+                />
+              </div>
+            </section>
           ) : null}
 
           {stages.perakitan ? (

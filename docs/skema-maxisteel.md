@@ -19,7 +19,22 @@ Kontraktor
                           Pemasangan (%) → Finishing (%) → Selesai
 ```
 
-## Sistem persentase (0–100%)
+## Alur update progres (sumber kebenaran)
+
+Isi **hanya** di tempat “Update di”. Yang lain mengikuti otomatis.
+
+| Langkah | Update di | Mengikuti |
+|---------|-----------|-----------|
+| Item & harga jual | Penawaran | Nilai total |
+| Bahan & cat dasar | Produksi | Progress % |
+| Gambar Kerja | **Gambar Drafter** | Status di Produksi + antrian Jadwal |
+| Tim & estimasi hari | **Jadwal Produksi** | Gantt |
+| Perakitan → Finishing | **Produksi** | Progress % |
+| Invoice & bayar | **Penawaran (keuangan)** | Opsi invoice/pelunasan + progress % |
+| Progress % angka | Tidak manual | Bobot tahap otomatis |
+
+Jangan ubah Gambar Kerja di List Produksi (sudah terkunci). Jangan isi invoice dobel di item jika sudah ada dokumen penawaran.
+
 
 Setiap tahap memiliki field `persentase`. Status tahap otomatis:
 
@@ -67,9 +82,12 @@ Downpayment (Ada / Tidak) **tidak** mempengaruhi persentase, **tidak** dikunci, 
 
 Status tahap: Menunggu = 0%, Proses = 50% bobot, Selesai = 100% bobot.
 Ketersediaan bahan: Belum = 0%, Sudah = 100% bobot.
-Sementara semua opsi dari Ketersediaan Bahan sampai Pelunasan **tidak dikunci** (bisa diubah bebas).
+Sementara opsi bahan / invoice / pelunasan di item mengikuti aturan alur:
+- Gambar Kerja hanya di **Gambar Drafter**
+- Perakitan → Pemasangan → Finishing berurutan di **Produksi** (tidak boleh loncat)
+- Invoice & bayar di **Penawaran**
 
-`pekerjaan.persentase_total` dihitung otomatis dari bobot di atas.
+`pekerjaan.persentase_total` dihitung otomatis dari bobot di atas (tanpa shortcut finishing/pengerjaan → 100%).
 
 ### Aturan lanjut tahap
 
@@ -84,8 +102,8 @@ Sementara semua opsi dari Ketersediaan Bahan sampai Pelunasan **tidak dikunci** 
 |-------|---------|------------------|
 | 1 | `kontraktor` | — |
 | 2 | `lokasi` | — |
-| 3 | `penawaran` | `nilai_total` = Σ `pekerjaan.harga_jual` (otomatis) |
-| 4 | `pekerjaan` | `harga_jual`, `persentase_total` (progress produksi per item) |
+| 3 | `penawaran` | `nilai_total` diisi **manual** (nilai kontrak) |
+| 4 | `pekerjaan` | `harga_jual` opsional/internal; **tidak** menimpa `nilai_total` penawaran |
 | 5a | `pengerjaan_jasa` | `persentase` (tipe jasa) |
 | 5b | `gambar_kerja` | `persentase` |
 | 5c | `perakitan` | `persentase` |
@@ -96,13 +114,16 @@ Sementara semua opsi dari Ketersediaan Bahan sampai Pelunasan **tidak dikunci** 
 
 Satu proyek (`lokasi`) bisa punya banyak **penawaran**. Satu penawaran berisi beberapa item `pekerjaan`.
 
-- **Harga jual** → diisi per item (`pekerjaan.harga_jual`); `penawaran.nilai_total` di-sync otomatis (trigger)
+- **Nilai penawaran** → `penawaran.nilai_total` diisi **manual** (buat penawaran / detail penawaran). Tidak di-sync dari harga jual item.
+- **Harga jual** → opsional per item (`pekerjaan.harga_jual`); tidak menimpa `nilai_total`
 - **DP / cicilan / pelunasan** → tabel `pembayaran_penawaran` (`jenis`: `dp` | `pelunasan`)
 - **Invoice** → `invoice_penawaran` (satu dokumen utama per penawaran). Status otomatis: belum ada baris = Draft; setelah dibuat/disimpan = `terbit` (bobot invoice item Sudah + jatuh tempo). Nomor otomatis `INV` + 2 digit tahun + 2 digit bulan + 3 digit urutan (contoh `INV2608001`) — helper `lib/dokumen-nomor.ts`. **Sumber isi:** `sumber` = `penawaran` (semua item) atau `surat_jalan` (+ `surat_jalan_id`).
 - **Cetak invoice A4** → kop di `pengaturan_dokumen.kop_invoice_url`. **Preview** bebas berkali-kali. **Buat PDF (1×)** → unduh `{nomor}.pdf` + `pdf_dibuat_at`. **Cetak A4 (1×)** → dialog print (Brother HL-T4000DW / HP Deskjet 2130, A4 100%) + `dicetak_at`. Buka kunci PDF/cetak terpisah (sandi pemilik). Helper: `lib/invoice-pdf.ts`.
 - **Omset & keuntungan per bulan** + **rekap penawaran** → di Dashboard `/` (sandi pemilik). Penawaran digroup by `penawaran.tanggal` (YYYY-MM). Omset = Σ `nilai_total`; keuntungan = omset − Σ modal aktual (`lib/finance.ts` `rekapOmsetPerBulan`). `/finance` fokus fokusuhan kas, piutang, jatuh tempo.
 - **Jatuh tempo** → otomatis **7 hari setelah `invoice_penawaran.tanggal`** saat status `terbit` (helper `lib/finance.ts`). Belum lunas + lewat jatuh tempo muncul di `/finance`
 - **Surat jalan** → `surat_jalan` + `surat_jalan_item` (bisa link ke item pekerjaan). Nomor sama pola invoice, prefiks `SJ` (contoh `SJ2608001`). Tanggal otomatis hari dibuat. **Cetak LX310 NCR:** layout `SURAT JALAN / TANDA TERIMA` (No | Jumlah | Nama Barang + 4 kolom TTD). Preview bebas; **Buat PDF (1×)** / **Cetak LX310 (1×)** → `pdf_dibuat_at` / `dicetak_at`. Helper: `lib/surat-jalan-pdf.ts`.
+- **Gambar Drafter** → `/gambar-drafter` antrian item **jasa + bahan** FIFO (`pekerjaan.created_at`). **Sumber utama** ubah status & upload file `gambar_kerja`. Di List Pekerjaan / timeline Produksi, kolom Gambar Kerja hanya menampilkan status dari antrian ini (bukan diubah di situ).
+- **Jadwal Produksi** → `/jadwal-produksi` Gantt per bulan (halaman **dynamic**, data live). Tim dibagi **`jenis`**: `las` (perakitan+pemasangan) dan `finishing` (finishing saja). Antrian = item dengan `gambar_kerja` lengkap dari Gambar Drafter (status finishing di Produksi **tidak** mengeluarkan dari antrian). Field: `tim_las_id`, `tim_finishing_id`, `mulai_las`/`selesai_las`, `mulai_finishing`/`selesai_finishing`, `estimasi_hari_*` (default 3+2+1), `jadwal_siap_at`. Engine: `lib/jadwal-produksi.ts` + `lib/jadwal-reschedule.ts`.
 
 Progress item (`persentase_total`) membaca invoice/pelunasan dari penawaran induk bila `penawaran_id` terisi. Flag Belum/Sudah di item hanya fallback untuk data tanpa penawaran.
 

@@ -63,7 +63,7 @@ export default async function ProduksiPenawaranPage({ params }: Props) {
   return (
     <AppShell
       title="Produksi · List pekerjaan"
-      description={`${kontraktor?.nama ?? "Kontraktor"} / ${lokasi.alamat} / ${penawaran.nama || penawaran.nomor} — progress saja (harga & modal di penawaran)`}
+      description={`${kontraktor?.nama ?? "Kontraktor"} / ${lokasi.alamat} / ${penawaran.nama || penawaran.nomor} — isi detail progress (item dari Penawaran)`}
     >
       <div className="mb-4 flex flex-wrap gap-3 text-sm">
         <Link href="/produksi" className="text-black underline">
@@ -74,6 +74,12 @@ export default async function ProduksiPenawaranPage({ params }: Props) {
           className="text-black underline"
         >
           Lihat penawaran (keuangan)
+        </Link>
+        <Link href="/gambar-drafter" className="text-black underline">
+          Gambar Drafter
+        </Link>
+        <Link href="/jadwal-produksi" className="text-black underline">
+          Jadwal Produksi
         </Link>
       </div>
 

@@ -5,8 +5,15 @@ import {
   ProduksiList,
   type ProduksiListRow,
 } from "@/components/produksi/produksi-list";
-import { rataRataProgressPekerjaan } from "@/lib/penawaran";
+import type { PembayaranPenawaran } from "@/lib/database.types";
+import {
+  persentaseGabunganKeuanganPekerjaan,
+  rataRataProgressPekerjaan,
+  ringkasanKeuanganPenawaran,
+} from "@/lib/penawaran";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+
+export const dynamic = "force-dynamic";
 
 function isMissingColumnError(message: string) {
   const m = message.toLowerCase();
@@ -33,6 +40,7 @@ export default async function ProduksiDashboardPage() {
     nama: string;
     tanggal: string;
     created_at: string;
+    nilai_total: number;
     produksi_disembunyikan?: boolean;
   };
 
@@ -42,7 +50,7 @@ export default async function ProduksiDashboardPage() {
   const withFlag = await supabase
     .from("penawaran")
     .select(
-      "id, lokasi_id, nomor, nama, tanggal, created_at, produksi_disembunyikan",
+      "id, lokasi_id, nomor, nama, tanggal, created_at, nilai_total, produksi_disembunyikan",
     )
     .eq("produksi_disembunyikan", false)
     .order("tanggal", { ascending: true })
@@ -51,7 +59,7 @@ export default async function ProduksiDashboardPage() {
   if (withFlag.error && isMissingColumnError(withFlag.error.message)) {
     const fallback = await supabase
       .from("penawaran")
-      .select("id, lokasi_id, nomor, nama, tanggal, created_at")
+      .select("id, lokasi_id, nomor, nama, tanggal, created_at, nilai_total")
       .order("tanggal", { ascending: true })
       .order("created_at", { ascending: true });
     if (fallback.error) penawaranError = fallback.error.message;
@@ -75,12 +83,29 @@ export default async function ProduksiDashboardPage() {
     const lokasi = lokasiMap[p.lokasi_id];
     const kontraktorId = lokasi?.kontraktor_id ?? "";
 
-    const { data: pekerjaan } = await supabase
-      .from("pekerjaan")
-      .select("id, persentase_total")
-      .eq("penawaran_id", p.id);
+    const [pekerjaanRes, payRes] = await Promise.all([
+      supabase
+        .from("pekerjaan")
+        .select("id, persentase_total")
+        .eq("penawaran_id", p.id),
+      supabase
+        .from("pembayaran_penawaran")
+        .select("jenis, jumlah")
+        .eq("penawaran_id", p.id),
+    ]);
 
-    const list = pekerjaan ?? [];
+    const list = pekerjaanRes.data ?? [];
+    const pembayaran = (payRes.data ?? []) as Pick<
+      PembayaranPenawaran,
+      "jenis" | "jumlah"
+    >[];
+    const ringkasan = ringkasanKeuanganPenawaran(
+      { nilai_total: Number(p.nilai_total) },
+      pembayaran as PembayaranPenawaran[],
+    );
+    const pctPekerjaan = rataRataProgressPekerjaan(list);
+    const pctBayar = ringkasan.pctTotalBayar;
+
     rows.push({
       penawaranId: p.id,
       nomor: p.nomor,
@@ -89,7 +114,9 @@ export default async function ProduksiDashboardPage() {
       alamat: lokasi?.alamat ?? "—",
       kontraktorNama: kontraktorMap[kontraktorId] ?? "—",
       itemCount: list.length,
-      progress: rataRataProgressPekerjaan(list),
+      progress: persentaseGabunganKeuanganPekerjaan(pctBayar, pctPekerjaan),
+      progressKerja: pctPekerjaan,
+      progressBayar: pctBayar,
     });
   }
 
@@ -101,9 +128,9 @@ export default async function ProduksiDashboardPage() {
       <section className="rounded-2xl border bg-white p-6 shadow-sm">
         <h2 className="text-lg font-semibold text-black">List pekerjaan</h2>
         <p className="mt-1 text-sm text-slate-600">
-          Urutan: tanggal terbit penawaran (awal bulan di atas). Hapus dari
-          Produksi hanya setelah progress 100% — pekerjaan berikutnya naik ke
-          atas.
+          Di sini update: bahan, cat dasar, perakitan, pemasangan, finishing.
+          Gambar Kerja hanya tampilan (ubah di Gambar Drafter). Invoice/bayar
+          mengikuti Modal.
         </p>
 
         <div className="mt-6">

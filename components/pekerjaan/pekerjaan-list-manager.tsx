@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { CatDasarBahanPicker } from "@/components/pekerjaan/cat-dasar-bahan-picker";
 import { DownpaymentPicker } from "@/components/pekerjaan/downpayment-picker";
@@ -18,6 +18,7 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { useProtectedAction } from "@/hooks/use-protected-action";
 import type {
   BiayaBahanPekerjaan,
+  Database,
   InvoicePenawaran,
   OngkosTukangPekerjaan,
   Pekerjaan,
@@ -33,6 +34,8 @@ import {
 } from "@/lib/modal";
 import {
   loadStagesForPekerjaan,
+  pesanBlokirUbahTahap,
+  tahapStageBolehDiubah,
   type PekerjaanStages,
   type StageTable,
   updateStageStatus,
@@ -84,8 +87,8 @@ type Props = {
   /** Sembunyikan header proyek (dipakai di detail penawaran). */
   embedded?: boolean;
   /**
-   * - `produksi`: tambah item + progress tahap (tanpa harga jual / modal)
-   * - `penawaran`: edit harga jual (tanpa modal — modal khusus pemilik)
+   * - `produksi`: progress tahap (tanpa harga jual / modal); bisa edit nama & tipe item
+   * - `penawaran`: tambah item + edit nama/tipe + harga jual (tanpa modal)
    * - `modal`: edit modal bahan & ongkos saja (halaman pemilik)
    * - `full`: semua (legacy)
    */
@@ -95,7 +98,8 @@ type Props = {
   initialPenawaranFinance?: {
     penawaran: Penawaran;
     pembayaran: PembayaranPenawaran[];
-    invoice: InvoicePenawaran | null;
+    invoices?: InvoicePenawaran[];
+    invoice?: InvoicePenawaran | null;
   } | null;
   /** Progress rata-rata yang sama dengan bar di tiap item list. */
   onProgressChange?: (info: { percent: number; count: number }) => void;
@@ -129,12 +133,17 @@ export function PekerjaanListManager({
   onModalChange,
   onHargaJualChange,
 }: Props) {
-  const canCreate = variant === "produksi" || variant === "full";
+  const canCreate = variant === "penawaran" || variant === "full";
   const canEditWorkflow = variant === "produksi" || variant === "full";
   const canEditHarga = variant === "penawaran" || variant === "full";
   const canEditModal = variant === "modal" || variant === "full";
+  /** Nama & tipe (Jasa / Jasa+Bahan) — untuk koreksi salah input. */
+  const canEditItem =
+    variant === "penawaran" || variant === "produksi" || variant === "full";
   const showHarga = variant === "penawaran" || variant === "full";
   const showModal = variant === "modal" || variant === "full";
+  /** Di halaman Modal: hanya panel Modal (bahan & ongkos) + Kelola. */
+  const modalOnly = variant === "modal";
   const workflowReadOnly = !canEditWorkflow;
   const supabase = useMemo(() => createSupabaseBrowserClient(), []);
   const runProtected = useProtectedAction();
@@ -150,10 +159,26 @@ export function PekerjaanListManager({
   const [penawaranFinance, setPenawaranFinance] = useState<{
     penawaran: Penawaran;
     pembayaran: PembayaranPenawaran[];
-    invoice: InvoicePenawaran | null;
-  } | null>(initialPenawaranFinance);
+    invoices: InvoicePenawaran[];
+  } | null>(() =>
+    initialPenawaranFinance
+      ? {
+          penawaran: initialPenawaranFinance.penawaran,
+          pembayaran: initialPenawaranFinance.pembayaran,
+          invoices:
+            initialPenawaranFinance.invoices ??
+            (initialPenawaranFinance.invoice
+              ? [initialPenawaranFinance.invoice]
+              : []),
+        }
+      : null,
+  );
   const [form, setForm] = useState(emptyForm);
-  const [hargaDraft, setHargaDraft] = useState<Record<string, string>>({});
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editForm, setEditForm] = useState<{
+    nama: string;
+    tipe: TipePekerjaan;
+  }>({ nama: "", tipe: "jasa" });
   const [loading, setLoading] = useState(initialPekerjaan.length === 0);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -185,13 +210,13 @@ export function PekerjaanListManager({
         const [pn, pb, iv] = await Promise.all([
           supabase.from("penawaran").select("*").eq("id", penawaranId).maybeSingle(),
           supabase.from("pembayaran_penawaran").select("*").eq("penawaran_id", penawaranId),
-          supabase.from("invoice_penawaran").select("*").eq("penawaran_id", penawaranId).maybeSingle(),
+          supabase.from("invoice_penawaran").select("*").eq("penawaran_id", penawaranId),
         ]);
         if (pn.data) {
           setPenawaranFinance({
             penawaran: pn.data,
             pembayaran: pb.data ?? [],
-            invoice: iv.data ?? null,
+            invoices: (iv.data ?? []) as InvoicePenawaran[],
           });
         } else {
           setPenawaranFinance(null);
@@ -299,7 +324,7 @@ export function PekerjaanListManager({
         ? opsiPelunasanDariRingkasan(ringkasan)
         : pelunasanAtauBelum(item.pelunasan_pembayaran);
       const invoice = usePenawaranKeuangan
-        ? opsiInvoiceDariDokumen(penawaranFinance!.invoice)
+        ? opsiInvoiceDariDokumen(penawaranFinance!.invoices)
         : invoiceAtauBelum(item.invoice);
 
       return hitungPersentaseItemPekerjaan({
@@ -375,6 +400,20 @@ export function PekerjaanListManager({
     const current = stages[stageKey]?.status;
     if (!current || current === status) return;
 
+    // Naik status (menunggu→proses/lengkap) wajib ikut urutan alur
+    if (status !== "menunggu") {
+      const blokir = pesanBlokirUbahTahap(
+        item.tipe,
+        item.tahap_saat_ini,
+        stageKey,
+        stages,
+      );
+      if (blokir || !tahapStageBolehDiubah(item.tipe, item.tahap_saat_ini, stageKey, stages)) {
+        setError(blokir ?? "Tahap ini belum bisa diubah menurut alur.");
+        return;
+      }
+    }
+
     const { error: err } = await updateStageStatus(supabase, table, stageId, status);
     if (err) {
       setError(err.message);
@@ -389,12 +428,30 @@ export function PekerjaanListManager({
     tipe: TipePerakitan,
     status: StatusTahap,
   ) {
+    const item = pekerjaan.find((p) => p.id === pekerjaanId);
     const currentStage = stagesByPekerjaan[pekerjaanId]?.perakitan;
-    if (!currentStage) return;
+    if (!item || !currentStage) return;
 
     const currentTipe = tipePerakitanAtauWorkshop(currentStage.tipe);
     const currentStatus = currentStage.status;
     if (currentTipe === tipe && currentStatus === status) return;
+
+    if (status !== "menunggu") {
+      const stages = stagesByPekerjaan[pekerjaanId] ?? {};
+      const blokir = pesanBlokirUbahTahap(
+        item.tipe,
+        item.tahap_saat_ini,
+        "perakitan",
+        stages,
+      );
+      if (
+        blokir ||
+        !tahapStageBolehDiubah(item.tipe, item.tahap_saat_ini, "perakitan", stages)
+      ) {
+        setError(blokir ?? "Perakitan belum bisa diubah menurut alur.");
+        return;
+      }
+    }
 
     setStagesByPekerjaan((prev) => {
       const stages = prev[pekerjaanId];
@@ -588,40 +645,109 @@ export function PekerjaanListManager({
     setError(null);
   }
 
-  async function updateHargaJual(item: Pekerjaan, raw: string) {
-    const next = parseNumberId(raw);
-    const prev = Number(item.harga_jual ?? 0);
-    if (next === prev) return;
+  function startEditItem(item: Pekerjaan) {
+    setEditingId(item.id);
+    setEditForm({ nama: item.nama, tipe: item.tipe });
+    setSuccess(null);
+    setError(null);
+  }
 
-    setPekerjaan((rows) =>
-      rows.map((row) => (row.id === item.id ? { ...row, harga_jual: next } : row)),
-    );
-    setHargaDraft((d) => ({ ...d, [item.id]: String(next) }));
+  function cancelEditItem() {
+    setEditingId(null);
+    setEditForm({ nama: "", tipe: "jasa" });
+  }
+
+  async function saveEditItem(item: Pekerjaan) {
+    const nama = editForm.nama.trim();
+    if (!nama) {
+      setError("Nama item tidak boleh kosong.");
+      return;
+    }
+    const tipeChanged = editForm.tipe !== item.tipe;
+    const namaChanged = nama !== item.nama;
+    if (!tipeChanged && !namaChanged) {
+      cancelEditItem();
+      return;
+    }
+
+    const payload: Database["public"]["Tables"]["pekerjaan"]["Update"] = {
+      nama,
+    };
+
+    if (tipeChanged) {
+      payload.tipe = editForm.tipe;
+      if (editForm.tipe === "jasa") {
+        payload.tahap_saat_ini = "pengerjaan";
+        payload.tim_las_id = null;
+        payload.tim_tukang_id = null;
+        payload.mulai_las = null;
+        payload.selesai_las = null;
+        payload.mulai_finishing = null;
+        payload.selesai_finishing = null;
+        payload.mulai_rencana = null;
+        payload.selesai_rencana = null;
+        payload.estimasi_hari_pemasangan = 0;
+        payload.estimasi_hari_finishing = 0;
+        payload.tim_finishing_id = null;
+      } else {
+        payload.tahap_saat_ini = "gambar_kerja";
+        payload.ketersediaan_bahan = "belum";
+        payload.cat_dasar_bahan = "belum";
+        payload.tim_las_id = null;
+        payload.tim_finishing_id = null;
+        payload.tim_tukang_id = null;
+        payload.mulai_las = null;
+        payload.selesai_las = null;
+        payload.mulai_finishing = null;
+        payload.selesai_finishing = null;
+        payload.mulai_rencana = null;
+        payload.selesai_rencana = null;
+        payload.estimasi_hari_pemasangan = 2;
+        payload.estimasi_hari_finishing = 1;
+      }
+    }
 
     const { error: err } = await supabase
       .from("pekerjaan")
-      .update({ harga_jual: next })
+      .update(payload)
       .eq("id", item.id);
 
     if (err) {
-      setPekerjaan((rows) =>
-        rows.map((row) => (row.id === item.id ? { ...row, harga_jual: prev } : row)),
-      );
-      setHargaDraft((d) => ({ ...d, [item.id]: String(prev) }));
-      if (isMissingColumnError(err.message)) {
-        setError(
-          "Kolom harga_jual belum ada. Jalankan: node scripts/apply-harga-jual.mjs",
-        );
-        return;
-      }
       setError(err.message);
       return;
     }
 
+    if (tipeChanged) {
+      if (editForm.tipe === "jasa_bahan") {
+        setLocalKetersediaanBahan(item.id, "belum");
+        setLocalCatDasarBahan(item.id, "belum");
+      }
+      const stages = await loadStagesForPekerjaan(
+        supabase,
+        item.id,
+        editForm.tipe,
+      );
+      setStagesByPekerjaan((prev) => ({ ...prev, [item.id]: stages }));
+
+      if (editForm.tipe === "jasa") {
+        const { markJadwalSiapAndReschedule } = await import(
+          "@/lib/jadwal-reschedule"
+        );
+        await markJadwalSiapAndReschedule(supabase, item.id);
+      } else {
+        const { rescheduleAllJadwal } = await import("@/lib/jadwal-reschedule");
+        await rescheduleAllJadwal(supabase);
+      }
+    }
+
+    setEditingId(null);
     setError(null);
-    setSuccess("Harga jual item disimpan.");
-    onHargaJualChange?.();
-    if (penawaranId) await load();
+    setSuccess(
+      tipeChanged
+        ? `Item diperbarui · tipe diganti ke ${labelTipePekerjaan(editForm.tipe)}.`
+        : "Nama item disimpan.",
+    );
+    await load();
   }
 
   async function submit(e: React.FormEvent) {
@@ -681,6 +807,19 @@ export function PekerjaanListManager({
         if (form.tipe === "jasa_bahan") {
           setLocalKetersediaanBahan(createdId, "belum");
           setLocalCatDasarBahan(createdId, "belum");
+        } else {
+          // Jasa langsung masuk antrian jadwal (pilih Team Finishing)
+          await supabase
+            .from("pekerjaan")
+            .update({
+              estimasi_hari_pemasangan: 0,
+              estimasi_hari_finishing: 0,
+            })
+            .eq("id", createdId);
+          const { markJadwalSiapAndReschedule } = await import(
+            "@/lib/jadwal-reschedule"
+          );
+          await markJadwalSiapAndReschedule(supabase, createdId);
         }
       }
 
@@ -694,6 +833,21 @@ export function PekerjaanListManager({
     }
   }
 
+  async function saveHargaJual(item: Pekerjaan, jumlah: number) {
+    setError(null);
+    const { error: err } = await supabase
+      .from("pekerjaan")
+      .update({ harga_jual: Math.max(0, jumlah) })
+      .eq("id", item.id);
+    if (err) {
+      setError(err.message);
+      return;
+    }
+    setSuccess("Harga jual disimpan.");
+    onHargaJualChange?.();
+    await load();
+  }
+
   return (
     <div className="space-y-6">
       {!embedded ? (
@@ -702,9 +856,9 @@ export function PekerjaanListManager({
           <p className="mt-1 text-lg font-semibold text-black">{alamatProyek}</p>
           <p className="mt-1 text-sm text-black">
             {variant === "produksi"
-              ? "Update progress & tahap pekerjaan (tanpa harga jual / modal)."
+              ? "Isi detail & progress tahap di sini. Tambah item baru dari Penawaran."
               : variant === "penawaran"
-                ? "Edit harga jual. Progress di Produksi · modal hanya di dashboard pemilik."
+                ? "Tambah list item pekerjaan di sini. Detail progress diisi di Produksi."
                 : variant === "modal"
                   ? "Isi modal bahan & ongkos (khusus pemilik)."
                   : "Kelola list pekerjaan untuk proyek ini."}
@@ -720,8 +874,8 @@ export function PekerjaanListManager({
       {variant === "penawaran" && penawaranId ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">
           <p className="text-sm text-slate-700">
-            Progress tahap di <strong>Produksi</strong>. Modal (biaya) tidak
-            ditampilkan di sini — hanya pemilik di Dashboard / halaman modal.
+            Tambah item di sini. Bahan, perakitan, pemasangan, finishing diisi di{" "}
+            <strong>Produksi</strong>. Modal hanya di Management.
           </p>
           <div className="flex flex-wrap gap-2">
             <Link
@@ -735,12 +889,26 @@ export function PekerjaanListManager({
         </div>
       ) : null}
 
+      {variant === "produksi" && penawaranId ? (
+        <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
+          Item ditambahkan dari{" "}
+          <Link
+            href={`/proyek/${lokasiId}/penawaran/${penawaranId}`}
+            className="font-medium underline"
+          >
+            Penawaran
+          </Link>
+          . Di sini isi detail progress saja.
+        </div>
+      ) : null}
+
       {error ? (
         <p className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-black">
           {error}
         </p>
       ) : null}
-      {success && (canCreate || canEditHarga || canEditModal || canEditWorkflow) ? (
+      {success &&
+      (canCreate || canEditHarga || canEditModal || canEditWorkflow || canEditItem) ? (
         <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-black">
           {success}
         </p>
@@ -791,15 +959,14 @@ export function PekerjaanListManager({
             </label>
             {canEditHarga ? (
               <MoneyInput
-                label="Harga jual (Rp)"
+                label="Harga jual"
                 value={form.harga_jual}
                 onChange={(v) => setForm({ ...form, harga_jual: v })}
               />
-            ) : (
-              <p className="text-xs text-slate-600">
-                Harga jual diisi kemudian di detail penawaran (dashboard kontraktor).
-              </p>
-            )}
+            ) : null}
+            <p className="text-xs text-slate-600">
+              Progress diisi di Produksi.
+            </p>
             <div className="pt-1">
               <button type="submit" className="rounded-xl bg-slate-200 px-4 py-2 text-sm text-black border border-slate-900">
                 Tambah ke List
@@ -814,11 +981,11 @@ export function PekerjaanListManager({
             <h2 className="font-semibold text-black">List Pekerjaan ({pekerjaan.length})</h2>
             <p className="text-sm text-black">
               {variant === "produksi"
-                ? "Kelola status tahap langsung dari list"
+                ? "Isi detail & status tahap di sini"
                 : variant === "penawaran"
-                  ? "Progress dari Produksi · edit harga jual di sini"
+                  ? "Tambah item di sini · detail progress di Produksi"
                   : variant === "modal"
-                    ? "Edit modal bahan & ongkos per item"
+                    ? "Modal bahan & ongkos per item — buka Kelola untuk isi RAB/aktual"
                     : "Kelola status tahap langsung dari list"}
             </p>
           </div>
@@ -829,7 +996,7 @@ export function PekerjaanListManager({
               <p className="text-sm text-black">
                 {canCreate
                   ? "Belum ada pekerjaan. Tambahkan item pertama di form sebelah kiri."
-                  : "Belum ada pekerjaan. Tambahkan lewat dashboard Produksi."}
+                  : "Belum ada pekerjaan. Tambahkan item dari detail Penawaran."}
               </p>
             ) : (
               <ul className="space-y-4">
@@ -846,7 +1013,7 @@ export function PekerjaanListManager({
                     ? opsiPelunasanDariRingkasan(ringkasan)
                     : pelunasanAtauBelum(item.pelunasan_pembayaran);
                   const invoice = usePenawaranKeuangan
-                    ? opsiInvoiceDariDokumen(penawaranFinance!.invoice)
+                    ? opsiInvoiceDariDokumen(penawaranFinance!.invoices)
                     : invoiceAtauBelum(item.invoice);
                   const opsiDownpayment = usePenawaranKeuangan
                     ? opsiDownpaymentDariRingkasan(ringkasan)
@@ -866,47 +1033,118 @@ export function PekerjaanListManager({
                   return (
                     <li key={item.id} className="rounded-xl border p-4">
                       <div>
-                        <p className="text-xs font-medium uppercase tracking-wide text-black">
-                          #{index + 1}
-                        </p>
-                        <p className="mt-1 text-lg font-semibold text-black">{item.nama}</p>
-                        <div className="mt-2 flex flex-wrap items-center gap-2">
-                          <StatusBadge status={labelTipePekerjaan(item.tipe)} />
-                          {showHarga ? (
-                            <span className="text-sm font-medium tabular-nums text-black">
-                              Jual {formatCurrency(Number(item.harga_jual ?? 0))}
-                            </span>
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <p className="text-xs font-medium uppercase tracking-wide text-black">
+                            #{index + 1}
+                          </p>
+                          {canEditItem ? (
+                            editingId === item.id ? null : (
+                              <button
+                                type="button"
+                                className="rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-medium text-black hover:bg-slate-50"
+                                onClick={() => startEditItem(item)}
+                              >
+                                Edit item
+                              </button>
+                            )
                           ) : null}
                         </div>
-                        <div className="mt-3">
-                          <ProgressBar value={persentase} label="Progress" compact />
-                        </div>
-                        {canEditHarga ? (
-                        <form
-                          className="mt-3 flex flex-wrap items-end gap-2"
-                          onSubmit={(e) => {
-                            e.preventDefault();
-                            const raw =
-                              hargaDraft[item.id] ?? String(item.harga_jual ?? 0);
-                            runProtected(() => updateHargaJual(item, raw));
-                          }}
-                        >
-                          <div className="min-w-[10rem] flex-1">
-                            <MoneyInput
-                              label="Harga jual"
-                              value={hargaDraft[item.id] ?? String(item.harga_jual ?? 0)}
-                              onChange={(v) =>
-                                setHargaDraft((d) => ({ ...d, [item.id]: v }))
-                              }
-                            />
-                          </div>
-                          <button
-                            type="submit"
-                            className="rounded-lg border border-slate-900 bg-slate-200 px-3 py-2 text-xs text-black"
+                        {editingId === item.id ? (
+                          <form
+                            className="mt-2 space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3"
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              runProtected(() => void saveEditItem(item));
+                            }}
                           >
-                            Simpan harga
-                          </button>
-                        </form>
+                            <label className="block text-sm font-medium text-black">
+                              Nama
+                              <input
+                                required
+                                className="mt-1 w-full rounded-xl border px-3 py-2 text-sm"
+                                value={editForm.nama}
+                                onChange={(e) =>
+                                  setEditForm((f) => ({
+                                    ...f,
+                                    nama: e.target.value,
+                                  }))
+                                }
+                              />
+                            </label>
+                            <label className="block text-sm font-medium text-black">
+                              Tipe
+                              <select
+                                className="mt-1 w-full rounded-xl border px-3 py-2 text-sm"
+                                value={editForm.tipe}
+                                onChange={(e) =>
+                                  setEditForm((f) => ({
+                                    ...f,
+                                    tipe: e.target.value as TipePekerjaan,
+                                  }))
+                                }
+                              >
+                                <option value="jasa">Jasa</option>
+                                <option value="jasa_bahan">Jasa + Bahan</option>
+                              </select>
+                            </label>
+                            {editForm.tipe !== item.tipe ? (
+                              <p className="text-xs text-amber-800">
+                                Ganti tipe akan menyesuaikan alur tahap & jadwal
+                                (tim perlu dipilih ulang di Jadwal).
+                              </p>
+                            ) : null}
+                            <div className="flex flex-wrap gap-2">
+                              <button
+                                type="submit"
+                                className="rounded-lg border border-slate-900 bg-slate-200 px-3 py-2 text-xs font-medium text-black"
+                              >
+                                Simpan
+                              </button>
+                              <button
+                                type="button"
+                                className="rounded-lg border border-slate-300 px-3 py-2 text-xs text-black"
+                                onClick={cancelEditItem}
+                              >
+                                Batal
+                              </button>
+                            </div>
+                          </form>
+                        ) : (
+                          <>
+                            <p className="mt-1 text-lg font-semibold text-black">
+                              {item.nama}
+                            </p>
+                            <div className="mt-2 flex flex-wrap items-center gap-2">
+                              <StatusBadge status={labelTipePekerjaan(item.tipe)} />
+                            </div>
+                          </>
+                        )}
+                        {modalOnly ? null : (
+                          <div className="mt-3">
+                            <ProgressBar value={persentase} label="Progress" compact />
+                          </div>
+                        )}
+                        {showHarga ? (
+                          <div className="mt-3">
+                            {canEditHarga ? (
+                              <HargaJualInline
+                                value={Number(item.harga_jual) || 0}
+                                busy={false}
+                                onSave={(jumlah) =>
+                                  runProtected(() =>
+                                    void saveHargaJual(item, jumlah),
+                                  )
+                                }
+                              />
+                            ) : (
+                              <p className="text-sm text-black">
+                                Harga jual{" "}
+                                <span className="font-semibold tabular-nums">
+                                  {formatCurrency(Number(item.harga_jual) || 0)}
+                                </span>
+                              </p>
+                            )}
+                          </div>
                         ) : null}
                       </div>
 
@@ -937,10 +1175,13 @@ export function PekerjaanListManager({
                             )}
                           </p>
                         ) : null}
+                        {!modalOnly ? (
+                        <>
                         {usePenawaranKeuangan ? (
                           <div className="rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 text-xs text-black">
-                            DP / Invoice / Pelunasan mengikuti penawaran induk (kelola di bagian
-                            keuangan di atas).                             Status saat ini: DP{" "}
+                            DP / Invoice / Pelunasan mengikuti penawaran induk
+                            (kelola di Modal). Invoice = utama/cicilan terbit ·
+                            Pelunasan = lunas bayar. Status: DP{" "}
                             <StatusBadge status={opsiDownpayment} /> Invoice{" "}
                             <StatusBadge status={invoice} /> Pelunasan{" "}
                             <StatusBadge status={pelunasan} />
@@ -973,7 +1214,7 @@ export function PekerjaanListManager({
                               <div>
                                 <p className="text-sm font-medium text-black">Ketersediaan Bahan</p>
                                 <p className="text-xs text-black">
-                                  +{BOBOT_JASA_BAHAN_ITEM.ketersediaan_bahan}% progress saat Sudah
+                                  Update di Produksi · +{BOBOT_JASA_BAHAN_ITEM.ketersediaan_bahan}% progress saat Sudah
                                 </p>
                               </div>
                               {workflowReadOnly ? (
@@ -993,7 +1234,7 @@ export function PekerjaanListManager({
                               <div>
                                 <p className="text-sm font-medium text-black">Cat Dasar Bahan</p>
                                 <p className="text-xs text-black">
-                                  +{BOBOT_JASA_BAHAN_ITEM.cat_dasar_bahan}% progress saat Sudah
+                                  Update di Produksi · +{BOBOT_JASA_BAHAN_ITEM.cat_dasar_bahan}% progress saat Sudah
                                 </p>
                               </div>
                               {workflowReadOnly ? (
@@ -1037,11 +1278,47 @@ export function PekerjaanListManager({
                               const stage = stages[key];
                               if (!stage) return null;
 
+                              if (key === "gambarKerja") {
+                                return (
+                                  <StageRow
+                                    key={key}
+                                    label={label}
+                                    status={stage.status}
+                                    readOnly
+                                    hint={
+                                      <>
+                                        Status dari antrian{" "}
+                                        <Link
+                                          href="/gambar-drafter"
+                                          className="underline"
+                                        >
+                                          Gambar Drafter
+                                        </Link>
+                                      </>
+                                    }
+                                    onChange={() => {}}
+                                  />
+                                );
+                              }
+
                               if (key === "perakitan") {
+                                const blokirPerakitan = pesanBlokirUbahTahap(
+                                  item.tipe,
+                                  item.tahap_saat_ini,
+                                  "perakitan",
+                                  stages,
+                                );
+                                const bolehPerakitan =
+                                  !blokirPerakitan || stage.status !== "menunggu";
                                 return (
                                   <div key={key} className="space-y-2">
                                     <p className="text-sm font-medium text-black">{label}</p>
-                                    {workflowReadOnly ? (
+                                    <p className="text-xs text-slate-600">
+                                      {blokirPerakitan && stage.status === "menunggu"
+                                        ? blokirPerakitan
+                                        : "Update di Produksi (setelah gambar selesai di Drafter)"}
+                                    </p>
+                                    {workflowReadOnly || !bolehPerakitan ? (
                                       <div className="flex flex-wrap items-center gap-1.5">
                                         <StatusBadge
                                           status={tipePerakitanAtauWorkshop(stage.tipe)}
@@ -1074,12 +1351,28 @@ export function PekerjaanListManager({
                                 );
                               }
 
+                              const blokir = pesanBlokirUbahTahap(
+                                item.tipe,
+                                item.tahap_saat_ini,
+                                key,
+                                stages,
+                              );
+                              const bolehUbah =
+                                !blokir || stage.status !== "menunggu";
+
                               return (
                                 <StageRow
                                   key={key}
                                   label={label}
                                   status={stage.status}
-                                  readOnly={workflowReadOnly}
+                                  readOnly={workflowReadOnly || !bolehUbah}
+                                  hint={
+                                    blokir && stage.status === "menunggu"
+                                      ? blokir
+                                      : key === "pemasangan" || key === "finishing"
+                                        ? "Update di Produksi"
+                                        : undefined
+                                  }
                                   onChange={(status) =>
                                     runProtected(() =>
                                       updateStageStatusForItem(item, key, table, stage.id, status),
@@ -1133,6 +1426,8 @@ export function PekerjaanListManager({
                             </div>
                           </>
                         )}
+                        </>
+                        ) : null}
                       </div>
                     </li>
                   );
@@ -1160,22 +1455,58 @@ function StageRow({
   status,
   onChange,
   readOnly = false,
+  hint,
 }: {
   label: string;
   status: StatusTahap;
   onChange: (status: StatusTahap) => void;
   readOnly?: boolean;
+  hint?: ReactNode;
 }) {
   return (
     <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
       <div>
         <p className="text-sm font-medium text-black">{label}</p>
+        {hint ? <p className="text-xs text-slate-600">{hint}</p> : null}
       </div>
       {readOnly ? (
         <StatusBadge status={status} variant="tahap" />
       ) : (
         <StageStatusPicker value={status} onChange={onChange} compact />
       )}
+    </div>
+  );
+}
+
+function HargaJualInline({
+  value,
+  onSave,
+}: {
+  value: number;
+  busy?: boolean;
+  onSave: (jumlah: number) => void;
+}) {
+  const [draft, setDraft] = useState(String(value || ""));
+  useEffect(() => {
+    setDraft(String(value || ""));
+  }, [value]);
+
+  return (
+    <div className="flex flex-wrap items-end gap-2">
+      <div className="min-w-[10rem] flex-1">
+        <MoneyInput
+          label="Harga jual"
+          value={draft}
+          onChange={setDraft}
+        />
+      </div>
+      <button
+        type="button"
+        className="rounded-lg border border-slate-900 bg-slate-200 px-3 py-2 text-xs font-medium text-black"
+        onClick={() => onSave(parseNumberId(draft))}
+      >
+        Simpan
+      </button>
     </div>
   );
 }

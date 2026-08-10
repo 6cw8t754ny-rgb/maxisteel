@@ -131,21 +131,11 @@ export function hitungPersentaseItemPekerjaan(input: ItemProgressInput): number 
   const pelunasan = input.pelunasanPembayaran ?? "belum";
 
   if (input.tipe === "jasa") {
-    // Jasa: Pengerjaan selesai → progress 100%
-    if ((input.pengerjaanJasa ?? "menunggu") === "lengkap") {
-      return 100;
-    }
-
     return clampPersentase(
       kontribusiDariStatus(input.pengerjaanJasa ?? "menunggu", BOBOT_JASA_ITEM.pengerjaan) +
         kontribusiDariOpsiBelumSudah(invoice, BOBOT_JASA_ITEM.invoice) +
         kontribusiDariOpsiBelumSudah(pelunasan, BOBOT_JASA_ITEM.pelunasan),
     );
-  }
-
-  // Jasa + Bahan: Finishing selesai → progress 100%
-  if ((input.finishing ?? "menunggu") === "lengkap") {
-    return 100;
   }
 
   return clampPersentase(

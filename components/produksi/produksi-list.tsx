@@ -15,7 +15,10 @@ export type ProduksiListRow = {
   alamat: string;
   kontraktorNama: string;
   itemCount: number;
+  /** Gabungan (kerja + bayar) / 2 — angka besar di list. */
   progress: number;
+  progressKerja: number;
+  progressBayar: number;
 };
 
 type Props = {
@@ -102,16 +105,23 @@ export function ProduksiList({ initialRows }: Props) {
                 {row.itemCount} item pekerjaan
               </p>
             </div>
-            <div className="flex shrink-0 flex-wrap items-center gap-3">
-              <p
-                className={`text-4xl font-semibold tabular-nums leading-none sm:text-5xl ${
-                  pct >= 100 ? "text-green-700" : "text-rose-700"
-                }`}
-                aria-label={`Progress ${pct} persen`}
-              >
-                {pct}
-                <span className="text-2xl sm:text-3xl">%</span>
-              </p>
+              <div className="flex shrink-0 flex-wrap items-center gap-3">
+              <div className="text-right">
+                <p
+                  className={`text-4xl font-semibold tabular-nums leading-none sm:text-5xl ${
+                    pct >= 100 ? "text-green-700" : "text-rose-700"
+                  }`}
+                  aria-label={`Progress kerja dan bayar ${pct} persen`}
+                >
+                  {pct}
+                  <span className="text-2xl sm:text-3xl">%</span>
+                </p>
+                <p className="mt-1 text-xs text-slate-600">Progress (kerja + bayar)</p>
+                <p className="mt-0.5 text-[11px] text-slate-500">
+                  Kerja {Math.round(row.progressKerja)}% · Bayar{" "}
+                  {Math.round(row.progressBayar)}%
+                </p>
+              </div>
               <Link
                 href={`/produksi/${row.penawaranId}`}
                 className="rounded-xl border border-slate-900 bg-slate-200 px-4 py-2 text-sm font-medium text-black"

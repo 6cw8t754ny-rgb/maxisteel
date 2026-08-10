@@ -4,8 +4,9 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { ProgressBar } from "@/components/ui/progress-bar";
+import { MoneyInput } from "@/components/ui/money-input";
 import type { PembayaranPenawaran, Penawaran } from "@/lib/database.types";
-import { formatCurrency, formatDate, todayLocalISO } from "@/lib/format";
+import { formatCurrency, formatDate, parseNumberId, todayLocalISO } from "@/lib/format";
 import {
   persentaseGabunganKeuanganPekerjaan,
   rataRataProgressPekerjaan,
@@ -38,6 +39,7 @@ const emptyForm = {
   nomor: "",
   nama: "",
   tanggal: todayLocalISO(),
+  nilai_total: "",
 };
 
 const emptyProgress: ProgressSnapshot = {
@@ -230,7 +232,7 @@ export function PenawaranListManager({
             nomor: form.nomor.trim() || `PNW-${Date.now().toString().slice(-6)}`,
             nama,
             tanggal: form.tanggal,
-            nilai_total: 0,
+            nilai_total: parseNumberId(form.nilai_total),
           })
           .select("id")
           .single(),
@@ -279,8 +281,8 @@ export function PenawaranListManager({
         </p>
         <h2 className="mt-2 text-xl font-semibold text-black">Penawaran</h2>
         <p className="mt-1 text-sm text-black">
-          Satu penawaran berisi beberapa item pekerjaan. DP, cicilan, pelunasan, invoice, dan
-          surat jalan dihitung per penawaran.
+          Satu penawaran berisi beberapa item pekerjaan. DP, cicilan, pelunasan,
+          invoice, dan surat jalan dikelola di Modal (per proyek).
         </p>
       </div>
 
@@ -316,8 +318,13 @@ export function PenawaranListManager({
             onChange={(v) => setForm({ ...form, nama: v })}
             required
           />
+          <MoneyInput
+            label="Nilai penawaran"
+            value={form.nilai_total}
+            onChange={(v) => setForm({ ...form, nilai_total: v })}
+          />
           <p className="text-xs text-slate-600 sm:col-span-2">
-            Nilai total penawaran dihitung otomatis dari harga jual tiap item pekerjaan.
+            Nilai kontrak diisi manual. Bisa diubah lagi di detail penawaran.
           </p>
           <label className="block text-sm font-medium text-black">
             File PDF penawaran
@@ -380,7 +387,13 @@ export function PenawaranListManager({
               </div>
 
               <div className="mt-4">
-                <MiniProgress label="Progress gabungan" value={progress.pctGabungan} />
+                <MiniProgress
+                  label="Progress (kerja + bayar)"
+                  value={progress.pctGabungan}
+                />
+                <p className="mt-1.5 text-[11px] text-slate-500">
+                  Kerja {progress.pctPekerjaan}% · Bayar {progress.pctTotalBayar}%
+                </p>
               </div>
             </Link>
           );

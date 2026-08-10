@@ -413,7 +413,7 @@ export function InvoicePrintPanel({
             onClick={() => void handleBuatPdfSekali()}
             className="rounded-xl border border-slate-900 bg-white px-4 py-2 text-sm text-black disabled:opacity-60"
           >
-            Buat PDF (1×) · {invoicePdfFilename(invoice.nomor)}
+            file.PDF
           </button>
         ) : (
           <button
@@ -432,7 +432,7 @@ export function InvoicePrintPanel({
             onClick={() => void handleCetakA4Sekali()}
             className="rounded-xl border border-slate-900 bg-slate-900 px-4 py-2 text-sm text-white disabled:opacity-60"
           >
-            Cetak A4 (1×)
+            Print
           </button>
         ) : (
           <button

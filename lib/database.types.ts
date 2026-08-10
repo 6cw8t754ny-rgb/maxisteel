@@ -161,6 +161,7 @@ export type Database = {
           nilai: number;
           status: Database["public"]["Enums"]["status_dokumen"];
           keterangan: string;
+          jenis: Database["public"]["Enums"]["jenis_invoice_penawaran"];
           sumber: Database["public"]["Enums"]["sumber_invoice"];
           surat_jalan_id: string | null;
           pdf_dibuat_at: string | null;
@@ -176,6 +177,7 @@ export type Database = {
           nilai?: number;
           status?: Database["public"]["Enums"]["status_dokumen"];
           keterangan?: string;
+          jenis?: Database["public"]["Enums"]["jenis_invoice_penawaran"];
           sumber?: Database["public"]["Enums"]["sumber_invoice"];
           surat_jalan_id?: string | null;
           pdf_dibuat_at?: string | null;
@@ -187,6 +189,7 @@ export type Database = {
           nilai?: number;
           status?: Database["public"]["Enums"]["status_dokumen"];
           keterangan?: string;
+          jenis?: Database["public"]["Enums"]["jenis_invoice_penawaran"];
           sumber?: Database["public"]["Enums"]["sumber_invoice"];
           surat_jalan_id?: string | null;
           pdf_dibuat_at?: string | null;
@@ -295,6 +298,19 @@ export type Database = {
           pelunasan_pembayaran: Database["public"]["Enums"]["pelunasan_pembayaran"];
           persentase_total: number;
           harga_jual: number;
+          tim_tukang_id: string | null;
+          tim_las_id: string | null;
+          tim_finishing_id: string | null;
+          estimasi_hari_perakitan: number;
+          estimasi_hari_pemasangan: number;
+          estimasi_hari_finishing: number;
+          mulai_rencana: string | null;
+          selesai_rencana: string | null;
+          mulai_las: string | null;
+          selesai_las: string | null;
+          mulai_finishing: string | null;
+          selesai_finishing: string | null;
+          jadwal_siap_at: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -310,6 +326,19 @@ export type Database = {
           invoice?: Database["public"]["Enums"]["opsi_invoice"];
           pelunasan_pembayaran?: Database["public"]["Enums"]["pelunasan_pembayaran"];
           harga_jual?: number;
+          tim_tukang_id?: string | null;
+          tim_las_id?: string | null;
+          tim_finishing_id?: string | null;
+          estimasi_hari_perakitan?: number;
+          estimasi_hari_pemasangan?: number;
+          estimasi_hari_finishing?: number;
+          mulai_rencana?: string | null;
+          selesai_rencana?: string | null;
+          mulai_las?: string | null;
+          selesai_las?: string | null;
+          mulai_finishing?: string | null;
+          selesai_finishing?: string | null;
+          jadwal_siap_at?: string | null;
         };
         Update: {
           nama?: string;
@@ -322,6 +351,43 @@ export type Database = {
           invoice?: Database["public"]["Enums"]["opsi_invoice"];
           pelunasan_pembayaran?: Database["public"]["Enums"]["pelunasan_pembayaran"];
           harga_jual?: number;
+          tim_tukang_id?: string | null;
+          tim_las_id?: string | null;
+          tim_finishing_id?: string | null;
+          estimasi_hari_perakitan?: number;
+          estimasi_hari_pemasangan?: number;
+          estimasi_hari_finishing?: number;
+          mulai_rencana?: string | null;
+          selesai_rencana?: string | null;
+          mulai_las?: string | null;
+          selesai_las?: string | null;
+          mulai_finishing?: string | null;
+          selesai_finishing?: string | null;
+          jadwal_siap_at?: string | null;
+        };
+        Relationships: [];
+      };
+      tim_tukang: {
+        Row: {
+          id: string;
+          nama: string;
+          aktif: boolean;
+          urutan: number;
+          jenis: Database["public"]["Enums"]["jenis_tim_tukang"];
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          nama: string;
+          aktif?: boolean;
+          urutan?: number;
+          jenis?: Database["public"]["Enums"]["jenis_tim_tukang"];
+        };
+        Update: {
+          nama?: string;
+          aktif?: boolean;
+          urutan?: number;
+          jenis?: Database["public"]["Enums"]["jenis_tim_tukang"];
         };
         Relationships: [];
       };
@@ -588,6 +654,8 @@ export type Database = {
       status_surat_jalan: "draft" | "dikirim" | "diterima";
       status_biaya_bahan: "rencana" | "dibeli";
       sumber_invoice: "penawaran" | "surat_jalan";
+      jenis_invoice_penawaran: "utama" | "cicilan" | "pelunasan";
+      jenis_tim_tukang: "las" | "finishing";
     };
     CompositeTypes: Record<string, never>;
   };
@@ -599,10 +667,13 @@ export type Downpayment = Database["public"]["Tables"]["downpayment"]["Row"];
 export type Penawaran = Database["public"]["Tables"]["penawaran"]["Row"];
 export type PembayaranPenawaran = Database["public"]["Tables"]["pembayaran_penawaran"]["Row"];
 export type InvoicePenawaran = Database["public"]["Tables"]["invoice_penawaran"]["Row"];
+export type JenisInvoicePenawaran =
+  Database["public"]["Enums"]["jenis_invoice_penawaran"];
 export type PengaturanDokumen = Database["public"]["Tables"]["pengaturan_dokumen"]["Row"];
 export type SuratJalan = Database["public"]["Tables"]["surat_jalan"]["Row"];
 export type SuratJalanItem = Database["public"]["Tables"]["surat_jalan_item"]["Row"];
 export type Pekerjaan = Database["public"]["Tables"]["pekerjaan"]["Row"];
+export type TimTukang = Database["public"]["Tables"]["tim_tukang"]["Row"];
 export type BiayaBahanPekerjaan = Database["public"]["Tables"]["biaya_bahan_pekerjaan"]["Row"];
 export type OngkosTukangPekerjaan = Database["public"]["Tables"]["ongkos_tukang_pekerjaan"]["Row"];
 export type StatusBiayaBahan = Database["public"]["Enums"]["status_biaya_bahan"];
