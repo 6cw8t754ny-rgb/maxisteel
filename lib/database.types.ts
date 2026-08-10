@@ -161,6 +161,9 @@ export type Database = {
           nilai: number;
           status: Database["public"]["Enums"]["status_dokumen"];
           keterangan: string;
+          sumber: Database["public"]["Enums"]["sumber_invoice"];
+          surat_jalan_id: string | null;
+          pdf_dibuat_at: string | null;
           dicetak_at: string | null;
           created_at: string;
           updated_at: string;
@@ -173,6 +176,9 @@ export type Database = {
           nilai?: number;
           status?: Database["public"]["Enums"]["status_dokumen"];
           keterangan?: string;
+          sumber?: Database["public"]["Enums"]["sumber_invoice"];
+          surat_jalan_id?: string | null;
+          pdf_dibuat_at?: string | null;
           dicetak_at?: string | null;
         };
         Update: {
@@ -181,6 +187,9 @@ export type Database = {
           nilai?: number;
           status?: Database["public"]["Enums"]["status_dokumen"];
           keterangan?: string;
+          sumber?: Database["public"]["Enums"]["sumber_invoice"];
+          surat_jalan_id?: string | null;
+          pdf_dibuat_at?: string | null;
           dicetak_at?: string | null;
         };
         Relationships: [];
@@ -213,6 +222,8 @@ export type Database = {
           kendaraan: string;
           status: Database["public"]["Enums"]["status_surat_jalan"];
           keterangan: string;
+          pdf_dibuat_at: string | null;
+          dicetak_at: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -226,6 +237,8 @@ export type Database = {
           kendaraan?: string;
           status?: Database["public"]["Enums"]["status_surat_jalan"];
           keterangan?: string;
+          pdf_dibuat_at?: string | null;
+          dicetak_at?: string | null;
         };
         Update: {
           nomor?: string;
@@ -235,6 +248,8 @@ export type Database = {
           kendaraan?: string;
           status?: Database["public"]["Enums"]["status_surat_jalan"];
           keterangan?: string;
+          pdf_dibuat_at?: string | null;
+          dicetak_at?: string | null;
         };
         Relationships: [];
       };
@@ -244,6 +259,7 @@ export type Database = {
           surat_jalan_id: string;
           pekerjaan_id: string | null;
           uraian: string;
+          ukuran: string;
           qty: number;
           created_at: string;
         };
@@ -252,11 +268,13 @@ export type Database = {
           surat_jalan_id: string;
           pekerjaan_id?: string | null;
           uraian?: string;
+          ukuran?: string;
           qty?: number;
         };
         Update: {
           pekerjaan_id?: string | null;
           uraian?: string;
+          ukuran?: string;
           qty?: number;
         };
         Relationships: [];
@@ -569,6 +587,7 @@ export type Database = {
       status_dokumen: "draft" | "terbit";
       status_surat_jalan: "draft" | "dikirim" | "diterima";
       status_biaya_bahan: "rencana" | "dibeli";
+      sumber_invoice: "penawaran" | "surat_jalan";
     };
     CompositeTypes: Record<string, never>;
   };

@@ -12,6 +12,7 @@ import type {
   InvoicePenawaran,
   PembayaranPenawaran,
   Penawaran,
+  SuratJalan,
 } from "@/lib/database.types";
 import { nextInvoiceNomor } from "@/lib/dokumen-nomor";
 import { formatCurrency, formatDate, parseNumberId, todayLocalISO } from "@/lib/format";
@@ -85,11 +86,24 @@ export function PenawaranDetailManager({
     nilai: String(initialInvoice?.nilai ?? initialPenawaran.nilai_total ?? 0),
     status: (initialInvoice?.status ?? "draft") as InvoicePenawaran["status"],
     keterangan: initialInvoice?.keterangan ?? "",
+    sumber: (initialInvoice?.sumber ?? "penawaran") as InvoicePenawaran["sumber"],
+    surat_jalan_id: initialInvoice?.surat_jalan_id ?? "",
   });
+  const [suratJalanOpts, setSuratJalanOpts] = useState<
+    Pick<SuratJalan, "id" | "nomor" | "tanggal">[]
+  >(() =>
+    (initialSuratJalan ?? []).map((s) => ({
+      id: s.id,
+      nomor: s.nomor,
+      tanggal: s.tanggal,
+    })),
+  );
+
+  const invoiceLocked = Boolean(invoice?.dicetak_at || invoice?.pdf_dibuat_at);
 
   const load = useCallback(async () => {
     try {
-      const [pn, pb, iv] = await Promise.all([
+      const [pn, pb, iv, sj] = await Promise.all([
         supabase.from("penawaran").select("*").eq("id", penawaranId).maybeSingle(),
         supabase
           .from("pembayaran_penawaran")
@@ -97,6 +111,11 @@ export function PenawaranDetailManager({
           .eq("penawaran_id", penawaranId)
           .order("tanggal_bayar", { ascending: false }),
         supabase.from("invoice_penawaran").select("*").eq("penawaran_id", penawaranId).maybeSingle(),
+        supabase
+          .from("surat_jalan")
+          .select("id, nomor, tanggal")
+          .eq("penawaran_id", penawaranId)
+          .order("tanggal", { ascending: false }),
       ]);
 
       if (pn.error) {
@@ -112,6 +131,7 @@ export function PenawaranDetailManager({
       setPenawaran(pnRow);
       setPembayaran(pb.data ?? []);
       setInvoice(iv.data ?? null);
+      setSuratJalanOpts(sj.data ?? []);
       if (iv.data) {
         setInvoiceForm({
           nomor: iv.data.nomor,
@@ -119,20 +139,20 @@ export function PenawaranDetailManager({
           nilai: String(iv.data.nilai),
           status: iv.data.status,
           keterangan: iv.data.keterangan,
+          sumber: iv.data.sumber ?? "penawaran",
+          surat_jalan_id: iv.data.surat_jalan_id ?? "",
         });
       } else {
-        let tanggal = todayLocalISO();
-        setInvoiceForm((f) => {
-          tanggal = f.tanggal || todayLocalISO();
-          return {
-            ...f,
-            tanggal,
-            nilai: String(pnRow.nilai_total ?? 0),
-          };
-        });
+        // Tanggal = hari invoice dibuat (hari ini), tidak dipilih manual
+        const tanggal = todayLocalISO();
+        setInvoiceForm((f) => ({
+          ...f,
+          tanggal,
+          nilai: String(pnRow.nilai_total ?? 0),
+        }));
         try {
           const nomor = await nextInvoiceNomor(supabase, tanggal);
-          setInvoiceForm((f) => ({ ...f, nomor }));
+          setInvoiceForm((f) => ({ ...f, nomor, tanggal }));
         } catch {
           /* diisi ulang saat simpan */
         }
@@ -290,38 +310,39 @@ export function PenawaranDetailManager({
     else await load();
   }
 
-  async function refreshInvoiceNomor(tanggal: string) {
-    if (invoice) return;
-    try {
-      const nomor = await nextInvoiceNomor(supabase, tanggal);
-      setInvoiceForm((f) => ({ ...f, tanggal, nomor }));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Gagal membuat nomor invoice");
-      setInvoiceForm((f) => ({ ...f, tanggal }));
-    }
-  }
-
   async function saveInvoice(e: React.FormEvent) {
     e.preventDefault();
-    if (invoice?.dicetak_at) {
-      setError("Invoice sudah dicetak dan terkunci. Buka kunci cetak (pemilik) untuk mengubah.");
+    if (invoiceLocked) {
+      setError(
+        "Invoice terkunci (PDF sudah dibuat atau sudah dicetak). Buka kunci via panel di bawah (sandi pemilik) untuk mengubah.",
+      );
       return;
     }
+    if (invoiceForm.sumber === "surat_jalan" && !invoiceForm.surat_jalan_id) {
+      setError("Pilih nomor surat jalan sebagai sumber invoice.");
+      return;
+    }
+    // Tanggal tetap = hari dibuat. Invoice baru selalu pakai hari ini.
+    const tanggal = invoice?.tanggal ?? todayLocalISO();
     let nomor = invoiceForm.nomor.trim();
     if (!invoice) {
       try {
-        nomor = await nextInvoiceNomor(supabase, invoiceForm.tanggal);
+        nomor = await nextInvoiceNomor(supabase, tanggal);
       } catch (err) {
         setError(err instanceof Error ? err.message : "Gagal membuat nomor invoice");
         return;
       }
     }
+    // Status otomatis: ada record invoice = terbit (belum dibuat = draft / tidak ada baris).
     const fields = {
       nomor,
-      tanggal: invoiceForm.tanggal,
+      tanggal,
       nilai: parseNumberId(invoiceForm.nilai),
-      status: invoiceForm.status,
+      status: "terbit" as const,
       keterangan: invoiceForm.keterangan.trim(),
+      sumber: invoiceForm.sumber,
+      surat_jalan_id:
+        invoiceForm.sumber === "surat_jalan" ? invoiceForm.surat_jalan_id || null : null,
     };
 
     const { error: err } = invoice
@@ -645,10 +666,17 @@ export function PenawaranDetailManager({
 
       <section className="rounded-2xl border bg-white p-6 shadow-sm">
         <h3 className="font-semibold text-black">Invoice</h3>
-        {invoice?.dicetak_at ? (
+        <p className="mt-1 text-sm text-slate-600">
+          Sumber isi: no. penawaran <strong>{penawaran.nomor || "—"}</strong> atau
+          no. surat jalan. Preview bebas; file PDF &amp; cetak A4 masing-masing
+          sekali.
+        </p>
+        {invoiceLocked ? (
           <p className="mt-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-black">
-            Invoice terkunci setelah dicetak. Field di bawah hanya baca; buka kunci
-            via panel cetak (sandi pemilik) untuk mengubah.
+            Invoice terkunci
+            {invoice?.pdf_dibuat_at ? " (PDF sudah dibuat)" : ""}
+            {invoice?.dicetak_at ? " (sudah dicetak)" : ""}. Field hanya baca;
+            buka kunci di panel bawah (sandi pemilik).
           </p>
         ) : null}
         <form className="mt-4 grid gap-3 sm:grid-cols-2" onSubmit={saveInvoice}>
@@ -665,51 +693,105 @@ export function PenawaranDetailManager({
               </span>
             ) : null}
           </label>
-          <Field
-            label="Tanggal"
-            value={invoiceForm.tanggal}
-            disabled={Boolean(invoice?.dicetak_at)}
-            onChange={(v) => {
-              if (invoice) setInvoiceForm({ ...invoiceForm, tanggal: v });
-              else void refreshInvoiceNomor(v);
-            }}
-            type="date"
-          />
+          <label className="block text-sm font-medium text-black">
+            Tanggal
+            <input
+              readOnly
+              type="date"
+              value={invoiceForm.tanggal}
+              className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-black"
+            />
+            <span className="mt-1 block text-xs text-slate-600">
+              Otomatis: tanggal hari invoice dibuat
+            </span>
+          </label>
+          <label className="block text-sm font-medium text-black">
+            Sumber isi invoice
+            <select
+              className="mt-1 w-full rounded-xl border px-3 py-2 text-sm disabled:bg-slate-50"
+              value={invoiceForm.sumber}
+              disabled={invoiceLocked}
+              onChange={(e) =>
+                setInvoiceForm({
+                  ...invoiceForm,
+                  sumber: e.target.value as InvoicePenawaran["sumber"],
+                  surat_jalan_id:
+                    e.target.value === "surat_jalan"
+                      ? invoiceForm.surat_jalan_id
+                      : "",
+                })
+              }
+            >
+              <option value="penawaran">
+                No. penawaran ({penawaran.nomor || "tanpa nomor"})
+              </option>
+              <option value="surat_jalan">No. surat jalan</option>
+            </select>
+          </label>
+          {invoiceForm.sumber === "surat_jalan" ? (
+            <label className="block text-sm font-medium text-black">
+              Nomor surat jalan
+              <select
+                className="mt-1 w-full rounded-xl border px-3 py-2 text-sm disabled:bg-slate-50"
+                value={invoiceForm.surat_jalan_id}
+                disabled={invoiceLocked}
+                required
+                onChange={(e) =>
+                  setInvoiceForm({ ...invoiceForm, surat_jalan_id: e.target.value })
+                }
+              >
+                <option value="">— Pilih SJ —</option>
+                {suratJalanOpts.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.nomor} · {formatDate(s.tanggal)}
+                  </option>
+                ))}
+              </select>
+              {suratJalanOpts.length === 0 ? (
+                <span className="mt-1 block text-xs text-rose-700">
+                  Belum ada surat jalan. Buat SJ dulu di bagian bawah.
+                </span>
+              ) : null}
+            </label>
+          ) : (
+            <label className="block text-sm font-medium text-black">
+              No. penawaran (sumber)
+              <input
+                readOnly
+                value={penawaran.nomor || "—"}
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-black"
+              />
+            </label>
+          )}
           <MoneyInput
             label="Nilai (Rp)"
             value={invoiceForm.nilai}
             onChange={(v) => {
-              if (invoice?.dicetak_at) return;
+              if (invoiceLocked) return;
               setInvoiceForm({ ...invoiceForm, nilai: v });
             }}
           />
           <label className="block text-sm font-medium text-black">
             Status
-            <select
-              className="mt-1 w-full rounded-xl border px-3 py-2 text-sm disabled:bg-slate-50"
-              value={invoiceForm.status}
-              disabled={Boolean(invoice?.dicetak_at)}
-              onChange={(e) =>
-                setInvoiceForm({
-                  ...invoiceForm,
-                  status: e.target.value as InvoicePenawaran["status"],
-                })
-              }
-            >
-              <option value="draft">Draft</option>
-              <option value="terbit">Terbit</option>
-            </select>
+            <input
+              readOnly
+              value={invoice ? "Terbit" : "Draft (belum dibuat)"}
+              className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-black"
+            />
+            <span className="mt-1 block text-xs text-slate-600">
+              Otomatis: belum ada invoice = Draft · setelah dibuat = Terbit
+            </span>
           </label>
           <Field
             label="Keterangan"
             value={invoiceForm.keterangan}
-            disabled={Boolean(invoice?.dicetak_at)}
+            disabled={invoiceLocked}
             onChange={(v) => setInvoiceForm({ ...invoiceForm, keterangan: v })}
           />
           <div className="flex items-end">
             <button
               type="submit"
-              disabled={Boolean(invoice?.dicetak_at)}
+              disabled={invoiceLocked}
               className="rounded-xl border border-slate-900 bg-slate-200 px-4 py-2 text-sm text-black disabled:opacity-50"
             >
               {invoice ? "Update invoice" : "Buat invoice"}
@@ -719,11 +801,20 @@ export function PenawaranDetailManager({
         {invoice ? (
           <p className="mt-4 text-sm text-black">
             Status saat ini: <strong>{labelStatusDokumen(invoice.status)}</strong> ·{" "}
-            {formatCurrency(Number(invoice.nilai))}
+            {formatCurrency(Number(invoice.nilai))} · sumber{" "}
+            <strong>
+              {invoice.sumber === "surat_jalan"
+                ? `SJ ${
+                    suratJalanOpts.find((s) => s.id === invoice.surat_jalan_id)
+                      ?.nomor ?? "—"
+                  }`
+                : `Penawaran ${penawaran.nomor || "—"}`}
+            </strong>
           </p>
         ) : null}
         <InvoicePrintPanel
           penawaranId={penawaranId}
+          penawaranNomor={penawaran.nomor}
           invoice={invoice}
           penawaranNama={penawaran.nama}
           kontraktorNama={kontraktorNama}
@@ -737,6 +828,8 @@ export function PenawaranDetailManager({
                 nilai: String(row.nilai),
                 status: row.status,
                 keterangan: row.keterangan,
+                sumber: row.sumber ?? "penawaran",
+                surat_jalan_id: row.surat_jalan_id ?? "",
               });
             }
           }}
@@ -745,6 +838,7 @@ export function PenawaranDetailManager({
 
       <SuratJalanPanel
         penawaranId={penawaranId}
+        kontraktorNama={kontraktorNama}
         initialList={initialSuratJalan}
         initialPekerjaan={initialPekerjaan}
       />

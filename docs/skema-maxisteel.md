@@ -98,17 +98,19 @@ Satu proyek (`lokasi`) bisa punya banyak **penawaran**. Satu penawaran berisi be
 
 - **Harga jual** → diisi per item (`pekerjaan.harga_jual`); `penawaran.nilai_total` di-sync otomatis (trigger)
 - **DP / cicilan / pelunasan** → tabel `pembayaran_penawaran` (`jenis`: `dp` | `pelunasan`)
-- **Invoice** → `invoice_penawaran` (satu dokumen utama per penawaran; status `terbit` = bobot invoice item Sudah). Nomor otomatis `INV` + 2 digit tahun + 2 digit bulan + 3 digit urutan (contoh `INV2608001`) — helper `lib/dokumen-nomor.ts`
-- **Cetak invoice A4** → kop surat PDF global di `pengaturan_dokumen.kop_invoice_url` (upload di `/pengaturan/kop-invoice`). Preview = gabungan kop + tabel item (`lib/invoice-pdf.ts` / pdf-lib). **Cetak & kunci** mengisi `invoice_penawaran.dicetak_at`; edit/cetak ulang butuh sandi pemilik (buka kunci = `dicetak_at` null). Surat jalan (dot matrix) belum termasuk.
+- **Invoice** → `invoice_penawaran` (satu dokumen utama per penawaran). Status otomatis: belum ada baris = Draft; setelah dibuat/disimpan = `terbit` (bobot invoice item Sudah + jatuh tempo). Nomor otomatis `INV` + 2 digit tahun + 2 digit bulan + 3 digit urutan (contoh `INV2608001`) — helper `lib/dokumen-nomor.ts`. **Sumber isi:** `sumber` = `penawaran` (semua item) atau `surat_jalan` (+ `surat_jalan_id`).
+- **Cetak invoice A4** → kop di `pengaturan_dokumen.kop_invoice_url`. **Preview** bebas berkali-kali. **Buat PDF (1×)** → unduh `{nomor}.pdf` + `pdf_dibuat_at`. **Cetak A4 (1×)** → dialog print (Brother HL-T4000DW / HP Deskjet 2130, A4 100%) + `dicetak_at`. Buka kunci PDF/cetak terpisah (sandi pemilik). Helper: `lib/invoice-pdf.ts`.
 - **Omset & keuntungan per bulan** + **rekap penawaran** → di Dashboard `/` (sandi pemilik). Penawaran digroup by `penawaran.tanggal` (YYYY-MM). Omset = Σ `nilai_total`; keuntungan = omset − Σ modal aktual (`lib/finance.ts` `rekapOmsetPerBulan`). `/finance` fokus fokusuhan kas, piutang, jatuh tempo.
 - **Jatuh tempo** → otomatis **7 hari setelah `invoice_penawaran.tanggal`** saat status `terbit` (helper `lib/finance.ts`). Belum lunas + lewat jatuh tempo muncul di `/finance`
-- **Surat jalan** → `surat_jalan` + `surat_jalan_item` (bisa link ke item pekerjaan). Nomor sama pola invoice, prefiks `SJ` (contoh `SJ2608001`)
+- **Surat jalan** → `surat_jalan` + `surat_jalan_item` (bisa link ke item pekerjaan). Nomor sama pola invoice, prefiks `SJ` (contoh `SJ2608001`). Tanggal otomatis hari dibuat. **Cetak LX310 NCR:** layout `SURAT JALAN / TANDA TERIMA` (No | Jumlah | Nama Barang + 4 kolom TTD). Preview bebas; **Buat PDF (1×)** / **Cetak LX310 (1×)** → `pdf_dibuat_at` / `dicetak_at`. Helper: `lib/surat-jalan-pdf.ts`.
 
 Progress item (`persentase_total`) membaca invoice/pelunasan dari penawaran induk bila `penawaran_id` terisi. Flag Belum/Sudah di item hanya fallback untuk data tanpa penawaran.
 
 **Privasi modal / margin:** angka Modal RAB, Modal aktual, margin, dan ringkasan kas hanya setelah **sandi edit** (pemilik) di Dashboard & Finance. Detail penawaran **tidak** menampilkan modal/margin. Isi bahan & ongkos di `/modal/[penawaranId]` (terkunci sandi).
 
 `downpayment_id` di pekerjaan **opsional** (deprecated); uang dikelola di level penawaran.
+
+**Deploy produksi (anti-502):** jangan `npm run dev` di VPS untuk pegawai. Pakai systemd `maxisteel` (`next start`, batas memori). Lihat [`docs/deploy.md`](deploy.md).
 
 Jalankan:
 - `scripts/apply-penawaran.sql` / `node scripts/apply-penawaran.mjs`
@@ -133,3 +135,7 @@ Rumus: `modal_aktual` = Σ(qty × harga_beli, status dibeli/aktual) + Σ(ongkos 
 ## Tabel database
 
 Lihat `supabase/migrations/00001_maxisteel_schema.sql`, `00030_biaya_modal_pekerjaan.sql`, dan helper `lib/workflow.ts` / `lib/modal.ts`.
+
+## Deploy produksi (anti-overload / 502)
+
+Jangan pakai `npm run dev` di VPS untuk akses pegawai. Service systemd `maxisteel` menjalankan `next start` dengan batas memori. Detail: [`docs/deploy.md`](deploy.md).
