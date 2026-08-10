@@ -1,14 +1,14 @@
+import { redirect } from "next/navigation";
+
+import { getCurrentUserAction } from "@/app/actions/app-auth";
 import { LoginForm } from "@/components/auth/login-form";
+import { homePathForRole } from "@/lib/app-auth";
 
-type Props = {
-  searchParams: Promise<{ next?: string }>;
-};
-
-export default async function MasukPage({ searchParams }: Props) {
-  const params = await searchParams;
-  const raw = params.next?.trim() || "";
-  const nextPath =
-    raw.startsWith("/") && !raw.startsWith("//") ? raw : "";
+export default async function MasukPage() {
+  const user = await getCurrentUserAction();
+  if (user) {
+    redirect(homePathForRole(user.role));
+  }
 
   return (
     <div className="flex min-h-full flex-1 items-center justify-center bg-slate-100 px-4 py-16">
@@ -20,7 +20,7 @@ export default async function MasukPage({ searchParams }: Props) {
         <p className="mt-2 text-sm text-slate-600">
           Gunakan username dan sandi akun Anda.
         </p>
-        <LoginForm nextPath={nextPath} />
+        <LoginForm />
       </div>
     </div>
   );

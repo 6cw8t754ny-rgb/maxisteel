@@ -50,9 +50,6 @@ export async function proxy(request: NextRequest) {
     const url = request.nextUrl.clone();
     url.pathname = "/masuk";
     url.search = "";
-    if (pathname !== "/") {
-      url.searchParams.set("next", pathname + request.nextUrl.search);
-    }
     return NextResponse.redirect(url);
   };
 
@@ -74,6 +71,14 @@ export async function proxy(request: NextRequest) {
     `maxisteel-user-session-v1:${userId}:${role}`,
   );
   if (!timingSafeEqualHex(sig, expected)) return redirectMasuk();
+
+  // Sudah login: /masuk → langsung menu utama
+  if (pathname === "/masuk") {
+    const url = request.nextUrl.clone();
+    url.pathname = homePathForRole(role);
+    url.search = "";
+    return NextResponse.redirect(url);
+  }
 
   if (!roleAllowsPath(role, pathname)) {
     const url = request.nextUrl.clone();

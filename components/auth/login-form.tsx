@@ -1,17 +1,13 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { loginAction } from "@/app/actions/app-auth";
-import { homePathForRole, roleAllowsPath } from "@/lib/app-auth";
+import { useEditAuth } from "@/components/edit-auth/edit-auth-provider";
+import { homePathForRole } from "@/lib/app-auth";
 
-type Props = {
-  nextPath: string;
-};
-
-export function LoginForm({ nextPath }: Props) {
-  const router = useRouter();
+export function LoginForm() {
+  const { refresh } = useEditAuth();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -22,21 +18,14 @@ export function LoginForm({ nextPath }: Props) {
     setBusy(true);
     setError(null);
     const result = await loginAction(username, password);
-    setBusy(false);
     if (!result.ok) {
+      setBusy(false);
       setError(result.error);
       return;
     }
-    const candidate =
-      nextPath && nextPath.startsWith("/") && !nextPath.startsWith("//")
-        ? nextPath
-        : "";
-    const dest =
-      candidate && roleAllowsPath(result.user.role, candidate.split("?")[0] || "/")
-        ? candidate
-        : homePathForRole(result.user.role);
-    router.replace(dest);
-    router.refresh();
+    // Muat ulang session di client, lalu full navigate agar Menu Utama terisi
+    await refresh();
+    window.location.assign(homePathForRole(result.user.role));
   }
 
   return (
