@@ -38,6 +38,12 @@ ps aux --sort=-%mem | head -15
 
 Harus ada **satu** proses `next-server` (bukan `next dev`).
 
+## Multi-user (login)
+- Tabel `app_user` + session cookie `maxisteel_app_auth`
+- Apply seed: `node scripts/apply-app-users.mjs`
+- Env opsional: `APP_AUTH_SECRET` (HMAC session), `COOKIE_SECURE=true` jika HTTPS
+- Role: pimpinan, supervisor, admin, drafter — menu & path difilter di `proxy.ts`
+
 ## Batas memori
 - `NODE_OPTIONS=--max-old-space-size=512`
 - systemd `MemoryMax=768M`

@@ -4,10 +4,15 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import type { Kontraktor } from "@/lib/database.types";
+import { AuthorHint } from "@/components/auth/author-hint";
+import { useEditAuth } from "@/components/edit-auth/edit-auth-provider";
 import { useProtectedAction } from "@/hooks/use-protected-action";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
-export type KontraktorRow = Kontraktor & { lokasi_count: number };
+export type KontraktorRow = Kontraktor & {
+  lokasi_count: number;
+  author_name?: string | null;
+};
 
 type Props = {
   initialRows?: KontraktorRow[];
@@ -36,6 +41,8 @@ export function KontraktorManager({
 }: Props) {
   const supabase = useMemo(() => createSupabaseBrowserClient(), []);
   const runProtected = useProtectedAction();
+  const { canEdit, canDelete, canSeeAuthor, auditInsert, auditUpdate } =
+    useEditAuth();
   const [rows, setRows] = useState<KontraktorRow[]>(initialRows);
   const [form, setForm] = useState(empty);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -57,6 +64,23 @@ export function KontraktorManager({
       }
 
       const kontraktorList = data ?? [];
+      const userIds = [
+        ...new Set(
+          kontraktorList
+            .map((r) => r.created_by)
+            .filter((id): id is string => Boolean(id)),
+        ),
+      ];
+      const nameById = new Map<string, string>();
+      if (userIds.length > 0) {
+        const { data: users } = await supabase
+          .from("app_user")
+          .select("id, display_name")
+          .in("id", userIds);
+        for (const u of users ?? []) {
+          nameById.set(u.id, u.display_name);
+        }
+      }
       const withCounts = await withTimeout(
         Promise.all(
           kontraktorList.map(async (row) => {
@@ -64,7 +88,13 @@ export function KontraktorManager({
               .from("lokasi")
               .select("id", { count: "exact", head: true })
               .eq("kontraktor_id", row.id);
-            return { ...row, lokasi_count: count ?? 0 };
+            return {
+              ...row,
+              lokasi_count: count ?? 0,
+              author_name: row.created_by
+                ? nameById.get(row.created_by) ?? null
+                : null,
+            };
           }),
         ),
         10000,
@@ -106,14 +136,24 @@ export function KontraktorManager({
 
     const save = async () => {
       try {
+        if (editingId) {
+          const current = rows.find((r) => r.id === editingId);
+          if (current && !canEdit(current)) {
+            setError("Tidak bisa diubah (bukan milik Anda hari ini / tidak berwenang).");
+            return;
+          }
+        }
         const result = editingId
           ? await withTimeout(
-              supabase.from("kontraktor").update({ nama }).eq("id", editingId),
+              supabase
+                .from("kontraktor")
+                .update({ nama, ...auditUpdate() })
+                .eq("id", editingId),
               10000,
               "Update kontraktor",
             )
           : await withTimeout(
-              supabase.from("kontraktor").insert({ nama }),
+              supabase.from("kontraktor").insert({ nama, ...auditInsert() }),
               10000,
               "Tambah kontraktor",
             );
@@ -147,6 +187,10 @@ export function KontraktorManager({
 
   function remove(row: KontraktorRow) {
     runProtected(async () => {
+      if (!canDelete) {
+        setError("Hanya Pimpinan/Supervisor yang boleh menghapus.");
+        return;
+      }
       if (!confirm(`Hapus kontraktor "${row.nama}" beserta semua lokasi proyeknya?`)) return;
       try {
         const { error: err } = await withTimeout(
@@ -250,6 +294,9 @@ export function KontraktorManager({
                     <p className="mt-1 text-sm text-black">
                       {row.lokasi_count} alamat proyek
                     </p>
+                    {canSeeAuthor ? (
+                      <AuthorHint name={row.author_name} at={row.created_at} />
+                    ) : null}
                   </div>
                   <div className="flex gap-2">
                     <Link
@@ -258,25 +305,29 @@ export function KontraktorManager({
                     >
                       + Alamat Proyek
                     </Link>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        runProtected(() => {
-                          setEditingId(row.id);
-                          setForm({ nama: row.nama });
-                        })
-                      }
-                      className="rounded-lg border px-3 py-1.5 text-xs"
-                    >
-                      Edit
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => remove(row)}
-                      className="rounded-lg border border-rose-200 px-3 py-1.5 text-xs text-black"
-                    >
-                      Hapus
-                    </button>
+                    {canEdit(row) ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          runProtected(() => {
+                            setEditingId(row.id);
+                            setForm({ nama: row.nama });
+                          })
+                        }
+                        className="rounded-lg border px-3 py-1.5 text-xs"
+                      >
+                        Edit
+                      </button>
+                    ) : null}
+                    {canDelete ? (
+                      <button
+                        type="button"
+                        onClick={() => remove(row)}
+                        className="rounded-lg border border-rose-200 px-3 py-1.5 text-xs text-black"
+                      >
+                        Hapus
+                      </button>
+                    ) : null}
                   </div>
                 </li>
               ))}

@@ -2,18 +2,12 @@
 
 import Link from "next/link";
 
-import { useEditAuth } from "@/components/edit-auth/edit-auth-provider";
-
 type Props = {
   penawaranId: string;
 };
 
-/** Tautan isi modal — hanya terlihat setelah sandi pemilik. */
+/** Sementara tanpa sandi — tautan modal selalu tampil. */
 export function OwnerModalLink({ penawaranId }: Props) {
-  const { isAuthenticated, isConfigured, isLoading } = useEditAuth();
-
-  if (isLoading || (isConfigured && !isAuthenticated)) return null;
-
   return (
     <Link
       href={`/modal/${penawaranId}`}

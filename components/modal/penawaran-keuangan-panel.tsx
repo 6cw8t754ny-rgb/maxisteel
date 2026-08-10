@@ -3,7 +3,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { InvoicePenawaranBlocks } from "@/components/modal/invoice-penawaran-blocks";
+import { PoBahanPanel } from "@/components/modal/po-bahan-panel";
 import { SuratJalanPanel } from "@/components/penawaran/surat-jalan-panel";
+import { AuthorHint } from "@/components/auth/author-hint";
+import { useEditAuth } from "@/components/edit-auth/edit-auth-provider";
 import { MoneyInput } from "@/components/ui/money-input";
 import { useProtectedAction } from "@/hooks/use-protected-action";
 import type {
@@ -53,9 +56,11 @@ export function PenawaranKeuanganPanel({
 }: Props) {
   const supabase = useMemo(() => createSupabaseBrowserClient(), []);
   const runProtected = useProtectedAction();
+  const { auditInsert, canDelete, canSeeAuthor } = useEditAuth();
   const [nilai, setNilai] = useState(nilaiTotal);
   const [pembayaran, setPembayaran] =
     useState<PembayaranPenawaran[]>(initialPembayaran);
+  const [authorNames, setAuthorNames] = useState<Record<string, string>>({});
   const [invoices, setInvoices] = useState<InvoicePenawaran[]>(
     () =>
       initialInvoices ??
@@ -113,7 +118,26 @@ export function PenawaranKeuanganPanel({
         return;
       }
       if (pn.data) setNilai(Number(pn.data.nilai_total) || 0);
-      setPembayaran(pb.data ?? []);
+      const pays = (pb.data ?? []) as PembayaranPenawaran[];
+      setPembayaran(pays);
+      const ids = [
+        ...new Set(
+          pays
+            .map((p) => p.created_by)
+            .filter((id): id is string => Boolean(id)),
+        ),
+      ];
+      if (ids.length > 0) {
+        const { data: users } = await supabase
+          .from("app_user")
+          .select("id, display_name")
+          .in("id", ids);
+        const map: Record<string, string> = {};
+        for (const u of users ?? []) map[u.id] = u.display_name;
+        setAuthorNames(map);
+      } else {
+        setAuthorNames({});
+      }
       setInvoices((iv.data ?? []) as InvoicePenawaran[]);
       setSuratJalanOpts(sj.data ?? []);
       setError(null);
@@ -197,6 +221,7 @@ export function PenawaranKeuanganPanel({
         nomor_bukti: payForm.nomor_bukti.trim(),
         bukti_url: buktiUrl,
         keterangan: payForm.keterangan.trim(),
+        ...auditInsert(),
       });
       if (err) {
         setError(err.message);
@@ -220,6 +245,10 @@ export function PenawaranKeuanganPanel({
   }
 
   async function removePembayaran(id: string) {
+    if (!canDelete) {
+      setError("Hanya Pimpinan/Supervisor yang boleh menghapus pembayaran.");
+      return;
+    }
     const { error: err } = await supabase
       .from("pembayaran_penawaran")
       .delete()
@@ -312,6 +341,16 @@ export function PenawaranKeuanganPanel({
                         ) : (
                           <p className="mt-0.5 text-xs text-slate-400">—</p>
                         )}
+                        {canSeeAuthor ? (
+                          <AuthorHint
+                            name={
+                              row.created_by
+                                ? authorNames[row.created_by]
+                                : null
+                            }
+                            at={row.created_at}
+                          />
+                        ) : null}
                       </td>
                       <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums text-black">
                         {formatCurrency(Number(row.jumlah))}
@@ -337,15 +376,17 @@ export function PenawaranKeuanganPanel({
                         )}
                       </td>
                       <td className="px-3 py-3 text-right">
-                        <button
-                          type="button"
-                          className="text-xs text-rose-700 hover:underline"
-                          onClick={() =>
-                            runProtected(() => void removePembayaran(row.id))
-                          }
-                        >
-                          Hapus
-                        </button>
+                        {canDelete ? (
+                          <button
+                            type="button"
+                            className="text-xs text-rose-700 hover:underline"
+                            onClick={() =>
+                              runProtected(() => void removePembayaran(row.id))
+                            }
+                          >
+                            Hapus
+                          </button>
+                        ) : null}
                       </td>
                     </tr>
                   ))}
@@ -463,6 +504,8 @@ export function PenawaranKeuanganPanel({
         initialList={initialSuratJalan}
         initialPekerjaan={initialPekerjaan}
       />
+
+      <PoBahanPanel penawaranId={penawaranId} />
     </div>
   );
 }

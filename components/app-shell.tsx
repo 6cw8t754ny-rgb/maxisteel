@@ -1,17 +1,10 @@
+"use client";
+
 import Link from "next/link";
 
 import { EditAuthBanner } from "@/components/edit-auth/edit-auth-banner";
-
-const navItems = [
-  { href: "/", label: "Management" },
-  { href: "/kontraktor", label: "Kontraktor" },
-  { href: "/modal", label: "Modal" },
-  { href: "/finance", label: "Finance" },
-  { href: "/produksi", label: "Produksi" },
-  { href: "/gambar-drafter", label: "Gambar Drafter" },
-  { href: "/jadwal-produksi", label: "Jadwal Produksi" },
-  { href: "/pengaturan/kop-invoice", label: "Kop Invoice" },
-];
+import { useEditAuth } from "@/components/edit-auth/edit-auth-provider";
+import { navItemsForRole } from "@/lib/app-auth";
 
 type AppShellProps = {
   title: string;
@@ -20,6 +13,9 @@ type AppShellProps = {
 };
 
 export function AppShell({ title, description, children }: AppShellProps) {
+  const { user } = useEditAuth();
+  const navItems = user ? navItemsForRole(user.role) : [];
+
   return (
     <div className="min-h-full bg-slate-100">
       <header className="border-b border-slate-200 bg-white print:hidden">
@@ -29,7 +25,9 @@ export function AppShell({ title, description, children }: AppShellProps) {
               <p className="text-sm font-medium uppercase tracking-[0.2em] text-black">
                 MaxiSteel
               </p>
-              <h1 className="mt-1 text-3xl font-bold tracking-tight text-black">{title}</h1>
+              <h1 className="mt-1 text-3xl font-bold tracking-tight text-black">
+                {title}
+              </h1>
               <p className="mt-2 text-sm text-black">{description}</p>
             </div>
             <nav className="flex flex-wrap gap-2">

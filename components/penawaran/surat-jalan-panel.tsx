@@ -6,6 +6,7 @@ import { useEditAuth } from "@/components/edit-auth/edit-auth-provider";
 import type { Pekerjaan, SuratJalan, SuratJalanItem } from "@/lib/database.types";
 import { nextSuratJalanNomor } from "@/lib/dokumen-nomor";
 import { formatDate, todayLocalISO } from "@/lib/format";
+import { downloadPdfForPrint } from "@/lib/open-printer-dialog";
 import { labelStatusSuratJalan } from "@/lib/penawaran";
 import {
   buildSuratJalanPdf,
@@ -28,63 +29,8 @@ type GeneratedPdf = {
   bytes: Uint8Array;
 };
 
-async function openPrinterDialog(pdfUrl: string): Promise<void> {
-  const iframe = document.createElement("iframe");
-  iframe.setAttribute("title", "Cetak surat jalan NCR");
-  iframe.style.cssText =
-    "position:fixed;right:0;bottom:0;width:0;height:0;border:0;opacity:0;pointer-events:none";
-  iframe.src = pdfUrl;
-  document.body.appendChild(iframe);
-
-  await new Promise<void>((resolve) => {
-    let done = false;
-    const finish = () => {
-      if (done) return;
-      done = true;
-      resolve();
-    };
-    iframe.onload = () => finish();
-    setTimeout(finish, 2000);
-  });
-
-  try {
-    const win = iframe.contentWindow;
-    if (!win) throw new Error("iframe kosong");
-    win.focus();
-    win.print();
-  } catch {
-    const popup = window.open(pdfUrl, "_blank", "noopener,noreferrer");
-    if (popup) {
-      popup.focus();
-      setTimeout(() => {
-        try {
-          popup.print();
-        } catch {
-          /* user print manual */
-        }
-      }, 800);
-    } else {
-      throw new Error(
-        "Popup diblokir. Izinkan popup, lalu coba lagi — atau buat file PDF dulu.",
-      );
-    }
-  }
-
-  setTimeout(() => iframe.remove(), 120_000);
-}
-
 function downloadPdfBytes(bytes: Uint8Array, filename: string) {
-  const copy = Uint8Array.from(bytes);
-  const blob = new Blob([copy], { type: "application/pdf" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  a.rel = "noopener";
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 30_000);
+  void downloadPdfForPrint(bytes, filename);
 }
 
 export function SuratJalanPanel({
@@ -297,12 +243,12 @@ export function SuratJalanPanel({
   async function handleBuatPdf(sj: SuratJalanWithItems) {
     if (sj.pdf_dibuat_at) return;
     const ok = window.confirm(
-      `Buat file PDF sekali dengan nama ${suratJalanPdfFilename(sj.nomor)}?\n\nSetelah ini tombol Buat PDF terkunci. Preview tetap bisa dibuka.`,
+      `Buat file PDF sekali dengan nama ${suratJalanPdfFilename(sj.nomor)}?\n\nSetelah ini tombol Buat PDF terkunci.`,
     );
     if (!ok) return;
     const doc = pdfById[sj.id] ?? (await generatePdf(sj));
     if (!doc) return;
-    downloadPdfBytes(doc.bytes, suratJalanPdfFilename(sj.nomor));
+    await downloadPdfForPrint(doc.bytes, suratJalanPdfFilename(sj.nomor));
     const { error: err } = await supabase
       .from("surat_jalan")
       .update({ pdf_dibuat_at: new Date().toISOString() })
@@ -311,20 +257,23 @@ export function SuratJalanPanel({
     else await load();
   }
 
+  /** Preview = unduh saja, tanpa kunci. Tidak embed PDF di halaman. */
+  async function handleBuatPdfPreview(sj: SuratJalanWithItems) {
+    const doc = pdfById[sj.id] ?? (await generatePdf(sj));
+    if (!doc) return;
+    await downloadPdfForPrint(doc.bytes, suratJalanPdfFilename(sj.nomor));
+  }
+
   async function handleCetak(sj: SuratJalanWithItems) {
     if (sj.dicetak_at) return;
+    const filename = suratJalanPdfFilename(sj.nomor);
     const ok = window.confirm(
-      "Cetak surat jalan sekali ke Epson LX310?\n\nDi dialog print pilih Epson LX310, kertas NCR / continuous, skala 100% / Actual size.\nSetelah ini cetak terkunci; ulang butuh sandi pemilik.",
+      `Unduh ${filename} untuk dicetak?\n\nSetelah unduh: buka file PDF → Ctrl+P → pilih Epson LX310, kertas NCR, skala 100%.\nJangan tutup tab MaxiSteel.\nSetelah ini tombol Print terkunci.`,
     );
     if (!ok) return;
     const doc = pdfById[sj.id] ?? (await generatePdf(sj));
     if (!doc) return;
-    try {
-      await openPrinterDialog(doc.url);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Gagal membuka dialog print");
-      return;
-    }
+    await downloadPdfForPrint(doc.bytes, filename);
     const { error: err } = await supabase
       .from("surat_jalan")
       .update({
@@ -550,20 +499,21 @@ export function SuratJalanPanel({
 
               <div className="mt-4 border-t border-slate-100 pt-3">
                 <p className="text-xs font-medium text-black">
-                  Preview · PDF · Cetak LX310 (NCR)
+                  PDF · Cetak LX310 (NCR)
                 </p>
                 <p className="mt-1 text-xs text-slate-600">
-                  Pilih printer Epson LX310 · kertas NCR continuous · skala 100% /
-                  Actual size.
+                  Preview/Print mengunduh file PDF (tidak menampilkan PDF di
+                  halaman — itu yang membuat Chrome keluar dari MaxiSteel). Buka
+                  file unduhan, lalu Ctrl+P ke Epson LX310 (NCR, 100%).
                 </p>
                 <div className="mt-2 flex flex-wrap gap-2">
                   <button
                     type="button"
-                    disabled={busy}
-                    onClick={() => void generatePdf(sj)}
+                    disabled={busy || sj.items.length === 0}
+                    onClick={() => void handleBuatPdfPreview(sj)}
                     className="rounded-lg border border-slate-900 bg-slate-200 px-3 py-1.5 text-xs text-black disabled:opacity-60"
                   >
-                    {busy ? "Menyiapkan…" : "Preview"}
+                    {busy ? "Menyiapkan…" : "Preview (unduh)"}
                   </button>
                   {!pdfLocked ? (
                     <button
@@ -572,7 +522,7 @@ export function SuratJalanPanel({
                       onClick={() => void handleBuatPdf(sj)}
                       className="rounded-lg border border-slate-900 bg-white px-3 py-1.5 text-xs text-black disabled:opacity-60"
                     >
-                      Buat PDF (1×)
+                      file.PDF
                     </button>
                   ) : (
                     <button
@@ -590,7 +540,7 @@ export function SuratJalanPanel({
                       onClick={() => void handleCetak(sj)}
                       className="rounded-lg border border-slate-900 bg-slate-900 px-3 py-1.5 text-xs text-white disabled:opacity-60"
                     >
-                      Cetak LX310 (1×)
+                      Print
                     </button>
                   ) : (
                     <button
@@ -602,13 +552,6 @@ export function SuratJalanPanel({
                     </button>
                   )}
                 </div>
-                {pdfById[sj.id]?.url ? (
-                  <iframe
-                    title={`Preview surat jalan ${sj.nomor}`}
-                    src={pdfById[sj.id]!.url}
-                    className="mt-3 h-[420px] w-full rounded-xl border border-slate-300 bg-white"
-                  />
-                ) : null}
               </div>
             </li>
           );

@@ -6,41 +6,53 @@ import {
   useContext,
   useEffect,
   useMemo,
-  useRef,
   useState,
 } from "react";
+import { useRouter } from "next/navigation";
 
 import {
-  checkEditAuthAction,
-  logoutEditAuthAction,
-  verifyEditPasswordAction,
-} from "@/app/actions/edit-auth";
+  getCurrentUserAction,
+  logoutAction,
+} from "@/app/actions/app-auth";
+import {
+  auditInsertFields,
+  auditUpdateFields,
+  canDeleteAny,
+  canEditRecord,
+  canSeeAuthor,
+  type AppUser,
+} from "@/lib/app-auth";
 
-import { EditPasswordModal } from "./edit-password-modal";
-
-type EditAuthContextValue = {
-  isAuthenticated: boolean;
-  isConfigured: boolean;
+type AuthContextValue = {
+  user: AppUser | null;
   isLoading: boolean;
+  canSeeAuthor: boolean;
+  canDelete: boolean;
+  canEdit: (record: {
+    created_by?: string | null;
+    created_at?: string | null;
+  }) => boolean;
+  auditInsert: () => { created_by: string; updated_by: string } | Record<string, never>;
+  auditUpdate: () => { updated_by: string } | Record<string, never>;
   runProtected: (action: () => void | Promise<void>) => void;
   openPasswordPrompt: () => void;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
+  /** @deprecated compat lama */
+  isAuthenticated: boolean;
+  isConfigured: boolean;
 };
 
-const EditAuthContext = createContext<EditAuthContextValue | null>(null);
+const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function EditAuthProvider({ children }: { children: React.ReactNode }) {
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
-  const [isConfigured, setIsConfigured] = useState(true);
+  const router = useRouter();
+  const [user, setUser] = useState<AppUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [modalOpen, setModalOpen] = useState(false);
-  const pendingActionRef = useRef<(() => void | Promise<void>) | null>(null);
 
   const refresh = useCallback(async () => {
-    const status = await checkEditAuthAction();
-    setIsConfigured(status.configured);
-    setIsAuthenticated(status.authenticated);
+    const u = await getCurrentUserAction();
+    setUser(u);
     setIsLoading(false);
   }, []);
 
@@ -48,83 +60,51 @@ export function EditAuthProvider({ children }: { children: React.ReactNode }) {
     void refresh();
   }, [refresh]);
 
-  const runProtected = useCallback(
-    (action: () => void | Promise<void>) => {
-      if (!isConfigured) {
-        void action();
-        return;
-      }
-
-      if (isAuthenticated) {
-        void action();
-        return;
-      }
-
-      pendingActionRef.current = action;
-      setModalOpen(true);
-    },
-    [isAuthenticated, isConfigured],
-  );
+  const runProtected = useCallback((action: () => void | Promise<void>) => {
+    void action();
+  }, []);
 
   const openPasswordPrompt = useCallback(() => {
-    pendingActionRef.current = null;
-    setModalOpen(true);
+    /* diganti role login */
   }, []);
-
-  const handleModalClose = useCallback(() => {
-    pendingActionRef.current = null;
-    setModalOpen(false);
-  }, []);
-
-  const handleVerify = useCallback(
-    async (password: string) => {
-      const result = await verifyEditPasswordAction(password);
-      if (!result.ok) return result;
-
-      setIsAuthenticated(true);
-      const pending = pendingActionRef.current;
-      pendingActionRef.current = null;
-      if (pending) void pending();
-
-      return result;
-    },
-    [],
-  );
 
   const logout = useCallback(async () => {
-    await logoutEditAuthAction();
-    setIsAuthenticated(false);
-  }, []);
+    await logoutAction();
+    setUser(null);
+    router.replace("/masuk");
+    router.refresh();
+  }, [router]);
 
-  const value = useMemo(
-    () => ({
-      isAuthenticated,
-      isConfigured,
+  const value = useMemo<AuthContextValue>(() => {
+    return {
+      user,
       isLoading,
+      canSeeAuthor: user ? canSeeAuthor(user.role) : false,
+      canDelete: user ? canDeleteAny(user.role) : false,
+      canEdit: (record) => (user ? canEditRecord(user, record) : false),
+      auditInsert: () => (user ? auditInsertFields(user.id) : {}),
+      auditUpdate: () => (user ? auditUpdateFields(user.id) : {}),
       runProtected,
       openPasswordPrompt,
       logout,
       refresh,
-    }),
-    [isAuthenticated, isConfigured, isLoading, runProtected, openPasswordPrompt, logout, refresh],
-  );
+      isAuthenticated: Boolean(user),
+      isConfigured: true,
+    };
+  }, [user, isLoading, runProtected, openPasswordPrompt, logout, refresh]);
 
-  return (
-    <EditAuthContext.Provider value={value}>
-      {children}
-      <EditPasswordModal
-        open={modalOpen && isConfigured}
-        onClose={handleModalClose}
-        onSubmit={handleVerify}
-      />
-    </EditAuthContext.Provider>
-  );
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
-export function useEditAuth(): EditAuthContextValue {
-  const ctx = useContext(EditAuthContext);
+export function useEditAuth(): AuthContextValue {
+  const ctx = useContext(AuthContext);
   if (!ctx) {
     throw new Error("useEditAuth must be used within EditAuthProvider");
   }
   return ctx;
+}
+
+/** Alias jelas untuk kode baru */
+export function useAppAuth(): AuthContextValue {
+  return useEditAuth();
 }

@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { Database } from "@/lib/database.types";
 
-export type DokumenNomorPrefix = "INV" | "SJ";
+export type DokumenNomorPrefix = "INV" | "SJ" | "PO";
 
 type Client = SupabaseClient<Database>;
 
@@ -45,7 +45,7 @@ export function nextSeqFromNomors(
 
 async function fetchNomorsForBulan(
   supabase: Client,
-  table: "invoice_penawaran" | "surat_jalan",
+  table: "invoice_penawaran" | "surat_jalan" | "po_bahan",
   bulanPrefix: string,
 ): Promise<string[]> {
   const { data, error } = await supabase
@@ -73,5 +73,15 @@ export async function nextSuratJalanNomor(
 ): Promise<string> {
   const bulan = dokumenNomorBulan("SJ", tanggalISO);
   const nomors = await fetchNomorsForBulan(supabase, "surat_jalan", bulan);
+  return formatDokumenNomor(bulan, nextSeqFromNomors(nomors, bulan));
+}
+
+/** Nomor PO Bahan berikutnya: PO + YY + MM + 001… */
+export async function nextPoBahanNomor(
+  supabase: Client,
+  tanggalISO: string,
+): Promise<string> {
+  const bulan = dokumenNomorBulan("PO", tanggalISO);
+  const nomors = await fetchNomorsForBulan(supabase, "po_bahan", bulan);
   return formatDokumenNomor(bulan, nextSeqFromNomors(nomors, bulan));
 }

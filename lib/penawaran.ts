@@ -86,6 +86,12 @@ export function labelStatusSuratJalan(status: string) {
   return "Draft";
 }
 
+export function labelStatusPoBahan(status: string) {
+  if (status === "dipesan") return "Dipesan";
+  if (status === "diterima") return "Diterima";
+  return "Draft";
+}
+
 export function labelJenisPembayaran(jenis: PembayaranPenawaran["jenis"]) {
   if (jenis === "dp") return "Downpayment";
   if (jenis === "cicilan_bertahap") return "Cicilan Bertahap";

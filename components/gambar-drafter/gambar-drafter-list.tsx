@@ -33,7 +33,7 @@ type Props = {
 
 export function GambarDrafterList({ initialRows, kontraktorOptions }: Props) {
   const supabase = useMemo(() => createSupabaseBrowserClient(), []);
-  const { runProtected, isAuthenticated } = useEditAuth();
+  const { runProtected } = useEditAuth();
   const [rows, setRows] = useState(initialRows);
   const [statusFilter, setStatusFilter] = useState<"all" | StatusTahap>("all");
   const [kontraktorFilter, setKontraktorFilter] = useState("all");
@@ -255,31 +255,20 @@ export function GambarDrafterList({ initialRows, kontraktorOptions }: Props) {
                               key={o.value}
                               type="button"
                               disabled={busy || row.status === o.value}
-                              title={
-                                isAuthenticated
-                                  ? undefined
-                                  : "Hanya user utama (sandi pemilik)"
-                              }
+                              title={undefined}
                               onClick={() =>
                                 runProtected(() => void setStatus(row, o.value))
                               }
                               className={`rounded border px-2 py-0.5 text-[11px] disabled:opacity-50 ${
                                 row.status === o.value
                                   ? "border-slate-900 bg-slate-200"
-                                  : isAuthenticated
-                                    ? "border-slate-200 bg-white hover:bg-slate-50"
-                                    : "border-amber-200 bg-amber-50 text-black"
+                                  : "border-slate-200 bg-white hover:bg-slate-50"
                               }`}
                             >
                               {o.label}
                             </button>
                           ))}
                         </div>
-                        {!isAuthenticated ? (
-                          <p className="text-[11px] text-slate-500">
-                            Ubah status: sandi pemilik
-                          </p>
-                        ) : null}
                       </div>
                     </td>
                     <td className="px-3 py-3">

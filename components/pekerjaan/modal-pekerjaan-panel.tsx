@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 
 import { MoneyInput } from "@/components/ui/money-input";
+import { useEditAuth } from "@/components/edit-auth/edit-auth-provider";
 import { useProtectedAction } from "@/hooks/use-protected-action";
 import type {
   BiayaBahanPekerjaan,
@@ -26,6 +27,8 @@ type KolomEntry = {
   kind: "bahan" | "ongkos";
   title: string;
   subtitle: string;
+  allowEdit: boolean;
+  allowRemove: boolean;
   onEdit: () => void;
   onRemove: () => void;
 };
@@ -61,6 +64,7 @@ export function ModalPekerjaanPanel({
 }: Props) {
   const supabase = useMemo(() => createSupabaseBrowserClient(), []);
   const runProtected = useProtectedAction();
+  const { auditInsert, auditUpdate, canEdit, canDelete } = useEditAuth();
   const [bahanForm, setBahanForm] = useState(emptyBahan);
   const [tukangForm, setTukangForm] = useState(emptyTukang);
   const [editingBahanId, setEditingBahanId] = useState<string | null>(null);
@@ -180,9 +184,16 @@ export function ModalPekerjaanPanel({
 
     const run = async () => {
       if (editingBahanId) {
+        const current = bahan.find((b) => b.id === editingBahanId);
+        if (current && !canEdit(current)) {
+          onError?.(
+            "Tidak bisa diubah (bukan milik Anda hari ini / tidak berwenang).",
+          );
+          return;
+        }
         const { error: err } = await supabase
           .from("biaya_bahan_pekerjaan")
-          .update(fields)
+          .update({ ...fields, ...auditUpdate() })
           .eq("id", editingBahanId);
         if (err) {
           onError?.(err.message);
@@ -190,7 +201,7 @@ export function ModalPekerjaanPanel({
         }
       } else {
         const payload: import("@/lib/database.types").Database["public"]["Tables"]["biaya_bahan_pekerjaan"]["Insert"] =
-          { ...fields, pekerjaan_id: pekerjaanId };
+          { ...fields, pekerjaan_id: pekerjaanId, ...auditInsert() };
         const { error: err } = await supabase.from("biaya_bahan_pekerjaan").insert(payload);
         if (err) {
           onError?.(err.message);
@@ -220,9 +231,16 @@ export function ModalPekerjaanPanel({
 
     const run = async () => {
       if (editingTukangId) {
+        const current = ongkos.find((o) => o.id === editingTukangId);
+        if (current && !canEdit(current)) {
+          onError?.(
+            "Tidak bisa diubah (bukan milik Anda hari ini / tidak berwenang).",
+          );
+          return;
+        }
         const { error: err } = await supabase
           .from("ongkos_tukang_pekerjaan")
-          .update(fields)
+          .update({ ...fields, ...auditUpdate() })
           .eq("id", editingTukangId);
         if (err) {
           onError?.(err.message);
@@ -230,7 +248,7 @@ export function ModalPekerjaanPanel({
         }
       } else {
         const payload: import("@/lib/database.types").Database["public"]["Tables"]["ongkos_tukang_pekerjaan"]["Insert"] =
-          { ...fields, pekerjaan_id: pekerjaanId };
+          { ...fields, pekerjaan_id: pekerjaanId, ...auditInsert() };
         const { error: err } = await supabase.from("ongkos_tukang_pekerjaan").insert(payload);
         if (err) {
           onError?.(err.message);
@@ -248,6 +266,10 @@ export function ModalPekerjaanPanel({
 
   async function removeBahan(id: string) {
     runProtected(async () => {
+      if (!canDelete) {
+        onError?.("Hanya Pimpinan/Supervisor yang boleh menghapus.");
+        return;
+      }
       if (!confirm("Hapus baris bahan ini?")) return;
       const { error: err } = await supabase
         .from("biaya_bahan_pekerjaan")
@@ -265,6 +287,10 @@ export function ModalPekerjaanPanel({
 
   async function removeTukang(id: string) {
     runProtected(async () => {
+      if (!canDelete) {
+        onError?.("Hanya Pimpinan/Supervisor yang boleh menghapus.");
+        return;
+      }
       if (!confirm("Hapus ongkos tukang ini?")) return;
       const { error: err } = await supabase
         .from("ongkos_tukang_pekerjaan")
@@ -295,6 +321,8 @@ export function ModalPekerjaanPanel({
           : `Bahan · ${row.qty} ${row.satuan} · ${formatCurrency(Number(row.qty) * Number(row.harga_beli))}${
               row.tanggal_beli ? ` · ${row.tanggal_beli}` : ""
             }`,
+      allowEdit: canEdit(row),
+      allowRemove: canDelete,
       onEdit: () => startEditBahan(row),
       onRemove: () => removeBahan(row.id),
     }));
@@ -303,6 +331,8 @@ export function ModalPekerjaanPanel({
       kind: "ongkos",
       title: row.uraian,
       subtitle: `Ongkos tukang · ${formatCurrency(Number(row.jumlah))}`,
+      allowEdit: canEdit(row),
+      allowRemove: canDelete,
       onEdit: () => startEditTukang(row),
       onRemove: () => removeTukang(row.id),
     }));
@@ -564,20 +594,24 @@ function ModalKolom({
                 <p className="mt-0.5 tabular-nums text-slate-600">{entry.subtitle}</p>
               </div>
               <div className="flex gap-1">
-                <button
-                  type="button"
-                  onClick={entry.onEdit}
-                  className="rounded border px-2 py-0.5"
-                >
-                  Edit
-                </button>
-                <button
-                  type="button"
-                  onClick={entry.onRemove}
-                  className="rounded border border-rose-200 px-2 py-0.5 text-black"
-                >
-                  Hapus
-                </button>
+                {entry.allowEdit ? (
+                  <button
+                    type="button"
+                    onClick={entry.onEdit}
+                    className="rounded border px-2 py-0.5"
+                  >
+                    Edit
+                  </button>
+                ) : null}
+                {entry.allowRemove ? (
+                  <button
+                    type="button"
+                    onClick={entry.onRemove}
+                    className="rounded border border-rose-200 px-2 py-0.5 text-black"
+                  >
+                    Hapus
+                  </button>
+                ) : null}
               </div>
             </li>
           ))}

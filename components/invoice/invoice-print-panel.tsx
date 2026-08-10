@@ -13,6 +13,7 @@ import {
   pdfBytesToBlobUrl,
   type InvoicePdfItem,
 } from "@/lib/invoice-pdf";
+import { downloadPdfForPrint } from "@/lib/open-printer-dialog";
 import { sumPembayaran } from "@/lib/penawaran";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
@@ -39,68 +40,13 @@ async function fetchKopBytes(url: string): Promise<Uint8Array | null> {
 }
 
 function downloadPdfBytes(bytes: Uint8Array, filename: string) {
-  const copy = Uint8Array.from(bytes);
-  const blob = new Blob([copy], { type: "application/pdf" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  a.rel = "noopener";
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 30_000);
+  void downloadPdfForPrint(bytes, filename);
 }
 
 /** Nama file PDF = nomor invoice saja, mis. INV2608001.pdf */
 function invoicePdfFilename(nomor: string) {
   const base = (nomor || "INV").replace(/[^\w.-]+/g, "");
   return `${base}.pdf`;
-}
-
-async function openPrinterDialog(pdfUrl: string): Promise<void> {
-  const iframe = document.createElement("iframe");
-  iframe.setAttribute("title", "Cetak invoice A4");
-  iframe.style.cssText =
-    "position:fixed;right:0;bottom:0;width:0;height:0;border:0;opacity:0;pointer-events:none";
-  iframe.src = pdfUrl;
-  document.body.appendChild(iframe);
-
-  await new Promise<void>((resolve) => {
-    let done = false;
-    const finish = () => {
-      if (done) return;
-      done = true;
-      resolve();
-    };
-    iframe.onload = () => finish();
-    setTimeout(finish, 2000);
-  });
-
-  try {
-    const win = iframe.contentWindow;
-    if (!win) throw new Error("iframe kosong");
-    win.focus();
-    win.print();
-  } catch {
-    const popup = window.open(pdfUrl, "_blank", "noopener,noreferrer");
-    if (popup) {
-      popup.focus();
-      setTimeout(() => {
-        try {
-          popup.print();
-        } catch {
-          /* user print manual */
-        }
-      }, 800);
-    } else {
-      throw new Error(
-        "Popup diblokir. Izinkan popup, lalu coba lagi — atau buat file PDF dulu.",
-      );
-    }
-  }
-
-  setTimeout(() => iframe.remove(), 120_000);
 }
 
 export function InvoicePrintPanel({
@@ -278,14 +224,14 @@ export function InvoicePrintPanel({
   async function handleBuatPdfSekali() {
     if (!invoice || pdfLocked) return;
     const ok = window.confirm(
-      `Buat file PDF sekali dengan nama ${invoicePdfFilename(invoice.nomor)}?\n\nSetelah ini tombol Buat PDF terkunci. Preview tetap bisa dibuka. Cetak ulang PDF butuh sandi pemilik.`,
+      `Buat file PDF sekali dengan nama ${invoicePdfFilename(invoice.nomor)}?\n\nSetelah ini tombol Buat PDF terkunci.`,
     );
     if (!ok) return;
 
     const doc = await ensurePdf();
     if (!doc) return;
 
-    downloadPdfBytes(doc.bytes, invoicePdfFilename(invoice.nomor));
+    await downloadPdfForPrint(doc.bytes, invoicePdfFilename(invoice.nomor));
 
     const { data, error: err } = await supabase
       .from("invoice_penawaran")
@@ -300,22 +246,24 @@ export function InvoicePrintPanel({
     else if (data) onInvoiceChange(data);
   }
 
+  async function handlePreviewUnduh() {
+    const doc = await ensurePdf();
+    if (!doc) return;
+    await downloadPdfForPrint(doc.bytes, invoicePdfFilename(invoice!.nomor));
+  }
+
   async function handleCetakA4Sekali() {
     if (!invoice || printLocked) return;
+    const filename = invoicePdfFilename(invoice.nomor);
     const ok = window.confirm(
-      "Cetak invoice A4 sekali ke printer?\n\nDi dialog print pilih Brother HL-T4000DW atau HP Deskjet 2130, kertas A4, skala 100% / Actual size.\nSetelah ini cetak terkunci; ulang butuh sandi pemilik. Preview tetap bisa dilihat.",
+      `Unduh ${filename} untuk dicetak A4?\n\nSetelah unduh: buka file PDF → Ctrl+P → pilih printer A4, skala 100%.\nJangan tutup tab MaxiSteel.\nSetelah ini tombol Print terkunci.`,
     );
     if (!ok) return;
 
     const doc = await ensurePdf();
     if (!doc) return;
 
-    try {
-      await openPrinterDialog(doc.url);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Gagal membuka dialog print");
-      return;
-    }
+    await downloadPdfForPrint(doc.bytes, filename);
 
     const { data, error: err } = await supabase
       .from("invoice_penawaran")
@@ -400,10 +348,10 @@ export function InvoicePrintPanel({
         <button
           type="button"
           disabled={busy}
-          onClick={() => void generate()}
+          onClick={() => void handlePreviewUnduh()}
           className="rounded-xl border border-slate-900 bg-slate-200 px-4 py-2 text-sm text-black disabled:opacity-60"
         >
-          {busy ? "Menyiapkan…" : "Preview"}
+          {busy ? "Menyiapkan…" : "Preview (unduh)"}
         </button>
 
         {!pdfLocked ? (
@@ -446,18 +394,10 @@ export function InvoicePrintPanel({
       </div>
 
       <p className="mt-2 text-xs text-slate-600">
-        Cetak: pilih printer Brother HL-T4000DW atau HP Deskjet 2130 · kertas A4
-        · skala 100% / Actual size. Jangan pilih “Save as PDF” di dialog print
-        bila ingin kertas (pakai tombol Buat PDF untuk file).
+        PDF tidak ditampilkan di halaman (itu yang membuat Chrome keluar dari
+        MaxiSteel). Tombol di atas mengunduh file — buka unduhan, lalu Ctrl+P ke
+        printer A4.
       </p>
-
-      {pdf?.url ? (
-        <iframe
-          title={`Preview invoice ${invoice.nomor}`}
-          src={pdf.url}
-          className="mt-4 h-[70vh] w-full rounded-xl border border-slate-300 bg-white"
-        />
-      ) : null}
     </div>
   );
 }

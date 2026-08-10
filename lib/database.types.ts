@@ -9,6 +9,34 @@ export type Json =
 export type Database = {
   public: {
     Tables: {
+      app_user: {
+        Row: {
+          id: string;
+          username: string;
+          display_name: string;
+          password_hash: string;
+          role: Database["public"]["Enums"]["app_user_role"];
+          aktif: boolean;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          username: string;
+          display_name: string;
+          password_hash: string;
+          role: Database["public"]["Enums"]["app_user_role"];
+          aktif?: boolean;
+        };
+        Update: {
+          username?: string;
+          display_name?: string;
+          password_hash?: string;
+          role?: Database["public"]["Enums"]["app_user_role"];
+          aktif?: boolean;
+        };
+        Relationships: [];
+      };
       kontraktor: {
         Row: {
           id: string;
@@ -17,17 +45,22 @@ export type Database = {
           alamat: string;
           created_at: string;
           updated_at: string;
+          created_by: string | null;
+          updated_by: string | null;
         };
         Insert: {
           id?: string;
           nama: string;
           telepon?: string;
           alamat?: string;
+          created_by?: string | null;
+          updated_by?: string | null;
         };
         Update: {
           nama?: string;
           telepon?: string;
           alamat?: string;
+          updated_by?: string | null;
         };
         Relationships: [];
       };
@@ -131,6 +164,8 @@ export type Database = {
           bukti_url: string;
           keterangan: string;
           created_at: string;
+          created_by: string | null;
+          updated_by: string | null;
         };
         Insert: {
           id?: string;
@@ -141,6 +176,8 @@ export type Database = {
           nomor_bukti?: string;
           bukti_url?: string;
           keterangan?: string;
+          created_by?: string | null;
+          updated_by?: string | null;
         };
         Update: {
           jenis?: Database["public"]["Enums"]["jenis_pembayaran_penawaran"];
@@ -149,6 +186,7 @@ export type Database = {
           nomor_bukti?: string;
           bukti_url?: string;
           keterangan?: string;
+          updated_by?: string | null;
         };
         Relationships: [];
       };
@@ -279,6 +317,77 @@ export type Database = {
           uraian?: string;
           ukuran?: string;
           qty?: number;
+        };
+        Relationships: [];
+      };
+      po_bahan: {
+        Row: {
+          id: string;
+          penawaran_id: string;
+          nomor: string;
+          tanggal: string;
+          supplier: string;
+          keterangan: string;
+          status: Database["public"]["Enums"]["status_po_bahan"];
+          pdf_dibuat_at: string | null;
+          dicetak_at: string | null;
+          created_by: string | null;
+          updated_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          penawaran_id: string;
+          nomor?: string;
+          tanggal?: string;
+          supplier?: string;
+          keterangan?: string;
+          status?: Database["public"]["Enums"]["status_po_bahan"];
+          pdf_dibuat_at?: string | null;
+          dicetak_at?: string | null;
+          created_by?: string | null;
+          updated_by?: string | null;
+        };
+        Update: {
+          nomor?: string;
+          tanggal?: string;
+          supplier?: string;
+          keterangan?: string;
+          status?: Database["public"]["Enums"]["status_po_bahan"];
+          pdf_dibuat_at?: string | null;
+          dicetak_at?: string | null;
+          created_by?: string | null;
+          updated_by?: string | null;
+        };
+        Relationships: [];
+      };
+      po_bahan_item: {
+        Row: {
+          id: string;
+          po_bahan_id: string;
+          uraian: string;
+          ukuran: string;
+          qty: number;
+          created_by: string | null;
+          updated_by: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          po_bahan_id: string;
+          uraian?: string;
+          ukuran?: string;
+          qty?: number;
+          created_by?: string | null;
+          updated_by?: string | null;
+        };
+        Update: {
+          uraian?: string;
+          ukuran?: string;
+          qty?: number;
+          created_by?: string | null;
+          updated_by?: string | null;
         };
         Relationships: [];
       };
@@ -575,6 +684,8 @@ export type Database = {
           keterangan: string;
           created_at: string;
           updated_at: string;
+          created_by: string | null;
+          updated_by: string | null;
         };
         Insert: {
           id?: string;
@@ -587,6 +698,8 @@ export type Database = {
           status?: Database["public"]["Enums"]["status_biaya_bahan"];
           tanggal_beli?: string | null;
           keterangan?: string;
+          created_by?: string | null;
+          updated_by?: string | null;
         };
         Update: {
           nama_barang?: string;
@@ -597,6 +710,7 @@ export type Database = {
           status?: Database["public"]["Enums"]["status_biaya_bahan"];
           tanggal_beli?: string | null;
           keterangan?: string;
+          updated_by?: string | null;
         };
         Relationships: [];
       };
@@ -610,6 +724,8 @@ export type Database = {
           status: Database["public"]["Enums"]["status_biaya_bahan"];
           created_at: string;
           updated_at: string;
+          created_by: string | null;
+          updated_by: string | null;
         };
         Insert: {
           id?: string;
@@ -618,12 +734,15 @@ export type Database = {
           jumlah?: number;
           keterangan?: string;
           status?: Database["public"]["Enums"]["status_biaya_bahan"];
+          created_by?: string | null;
+          updated_by?: string | null;
         };
         Update: {
           uraian?: string;
           jumlah?: number;
           keterangan?: string;
           status?: Database["public"]["Enums"]["status_biaya_bahan"];
+          updated_by?: string | null;
         };
         Relationships: [];
       };
@@ -652,10 +771,12 @@ export type Database = {
       jenis_pembayaran_penawaran: "dp" | "cicilan_bertahap" | "pelunasan";
       status_dokumen: "draft" | "terbit";
       status_surat_jalan: "draft" | "dikirim" | "diterima";
+      status_po_bahan: "draft" | "dipesan" | "diterima";
       status_biaya_bahan: "rencana" | "dibeli";
       sumber_invoice: "penawaran" | "surat_jalan";
       jenis_invoice_penawaran: "utama" | "cicilan" | "pelunasan";
       jenis_tim_tukang: "las" | "finishing";
+      app_user_role: "pimpinan" | "supervisor" | "admin" | "drafter";
     };
     CompositeTypes: Record<string, never>;
   };
@@ -672,6 +793,8 @@ export type JenisInvoicePenawaran =
 export type PengaturanDokumen = Database["public"]["Tables"]["pengaturan_dokumen"]["Row"];
 export type SuratJalan = Database["public"]["Tables"]["surat_jalan"]["Row"];
 export type SuratJalanItem = Database["public"]["Tables"]["surat_jalan_item"]["Row"];
+export type PoBahan = Database["public"]["Tables"]["po_bahan"]["Row"];
+export type PoBahanItem = Database["public"]["Tables"]["po_bahan_item"]["Row"];
 export type Pekerjaan = Database["public"]["Tables"]["pekerjaan"]["Row"];
 export type TimTukang = Database["public"]["Tables"]["tim_tukang"]["Row"];
 export type BiayaBahanPekerjaan = Database["public"]["Tables"]["biaya_bahan_pekerjaan"]["Row"];

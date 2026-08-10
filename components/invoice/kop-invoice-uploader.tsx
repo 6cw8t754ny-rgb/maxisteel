@@ -2,14 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { useEditAuth } from "@/components/edit-auth/edit-auth-provider";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 const KOP_PATH = "kop/invoice-kop.pdf";
 
 export function KopInvoiceUploader() {
   const supabase = useMemo(() => createSupabaseBrowserClient(), []);
-  const { isAuthenticated, openPasswordPrompt } = useEditAuth();
   const [url, setUrl] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -36,10 +34,6 @@ export function KopInvoiceUploader() {
 
   async function onFile(file: File | null) {
     if (!file) return;
-    if (!isAuthenticated) {
-      openPasswordPrompt();
-      return;
-    }
     if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {
       setError("File harus PDF.");
       return;
