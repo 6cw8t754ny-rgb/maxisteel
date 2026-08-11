@@ -40,6 +40,7 @@ export async function proxy(request: NextRequest) {
     pathname === "/masuk" ||
     pathname.startsWith("/_next") ||
     pathname === "/favicon.ico" ||
+    pathname.startsWith("/fonts") ||
     pathname.startsWith("/supabase-proxy")
   ) {
     return NextResponse.next();
@@ -92,6 +93,6 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+    "/((?!_next/static|_next/image|favicon.ico|fonts/|.*\\.(?:svg|png|jpg|jpeg|gif|webp|otf|ttf|woff|woff2)$).*)",
   ],
 };

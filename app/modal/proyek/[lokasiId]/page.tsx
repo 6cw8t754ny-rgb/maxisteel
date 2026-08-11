@@ -42,7 +42,7 @@ export default async function ModalProyekPage({ params }: Props) {
       .maybeSingle(),
     supabase
       .from("penawaran")
-      .select("id, nomor, nama, nilai_total, tanggal")
+      .select("id, nomor, nama, nilai_total, jumlah_harga, diskon, tanggal")
       .eq("lokasi_id", lokasiId)
       .order("tanggal", { ascending: true }),
     supabase
@@ -187,6 +187,10 @@ export default async function ModalProyekPage({ params }: Props) {
                     penawaranNomor={p.nomor}
                     penawaranNama={p.nama}
                     nilaiTotal={Number(p.nilai_total) || 0}
+                    jumlahHarga={
+                      Number(p.jumlah_harga) || Number(p.nilai_total) || 0
+                    }
+                    diskon={Number(p.diskon) || 0}
                     kontraktorNama={kontraktor?.nama ?? "Kontraktor"}
                     alamatProyek={lokasi.alamat}
                     initialPembayaran={pembayaranByPenawaran.get(p.id) ?? []}

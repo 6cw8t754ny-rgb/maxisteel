@@ -35,7 +35,7 @@ export async function rescheduleAllJadwal(supabase: Client): Promise<{ error: st
     supabase
       .from("pekerjaan")
       .select(
-        "id, nama, tipe, jadwal_siap_at, created_at, estimasi_hari_perakitan, estimasi_hari_pemasangan, estimasi_hari_finishing, tim_las_id, tim_finishing_id",
+        "id, nama, tipe, jadwal_siap_at, created_at, estimasi_hari_perakitan, estimasi_hari_pemasangan, estimasi_hari_finishing, tim_las_id, tim_finishing_id, mulai_las_tetap, mulai_finishing_tetap",
       )
       .in("tipe", ["jasa", "jasa_bahan"]),
     supabase.from("gambar_kerja").select("pekerjaan_id, status, selesai_pada"),
@@ -91,6 +91,8 @@ export async function rescheduleAllJadwal(supabase: Client): Promise<{ error: st
         tipe === "jasa" ? 0 : (pk.estimasi_hari_finishing ?? 1),
       timLasId: tipe === "jasa" ? null : pk.tim_las_id,
       timFinishingId: pk.tim_finishing_id,
+      mulaiLasTetap: tipe === "jasa" ? null : pk.mulai_las_tetap,
+      mulaiFinishingTetap: pk.mulai_finishing_tetap,
       finishingStatus,
       gambarStatus,
     });
@@ -157,6 +159,26 @@ export async function setTimPekerjaanAndReschedule(
       tim_tukang_id: input.timLasId,
       tim_las_id: input.timLasId,
       tim_finishing_id: input.timFinishingId,
+    })
+    .eq("id", pekerjaanId);
+  if (upErr) return { error: upErr.message };
+  return rescheduleAllJadwal(supabase);
+}
+
+/** Soft pin tanggal mulai Las / Finishing, lalu hitung ulang. */
+export async function setMulaiTetapAndReschedule(
+  supabase: Client,
+  pekerjaanId: string,
+  input: {
+    mulaiLasTetap: string | null;
+    mulaiFinishingTetap: string | null;
+  },
+): Promise<{ error: string | null }> {
+  const { error: upErr } = await supabase
+    .from("pekerjaan")
+    .update({
+      mulai_las_tetap: input.mulaiLasTetap,
+      mulai_finishing_tetap: input.mulaiFinishingTetap,
     })
     .eq("id", pekerjaanId);
   if (upErr) return { error: upErr.message };

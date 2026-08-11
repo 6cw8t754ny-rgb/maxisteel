@@ -6,7 +6,7 @@ import { useEditAuth } from "@/components/edit-auth/edit-auth-provider";
 import type { Pekerjaan, SuratJalan, SuratJalanItem } from "@/lib/database.types";
 import { nextSuratJalanNomor } from "@/lib/dokumen-nomor";
 import { formatDate, todayLocalISO } from "@/lib/format";
-import { downloadPdfForPrint } from "@/lib/open-printer-dialog";
+import { downloadPdfForPrint, openPrinterDialog } from "@/lib/open-printer-dialog";
 import { labelStatusSuratJalan } from "@/lib/penawaran";
 import {
   buildSuratJalanPdf,
@@ -243,7 +243,7 @@ export function SuratJalanPanel({
   async function handleBuatPdf(sj: SuratJalanWithItems) {
     if (sj.pdf_dibuat_at) return;
     const ok = window.confirm(
-      `Buat file PDF sekali dengan nama ${suratJalanPdfFilename(sj.nomor)}?\n\nSetelah ini tombol Buat PDF terkunci.`,
+      `Buat file PDF sekali dengan nama ${suratJalanPdfFilename(sj.nomor)}?\n\nSetelah ini tombol Buat PDF terkunci. Preview tetap bisa dibuka.`,
     );
     if (!ok) return;
     const doc = pdfById[sj.id] ?? (await generatePdf(sj));
@@ -257,23 +257,20 @@ export function SuratJalanPanel({
     else await load();
   }
 
-  /** Preview = unduh saja, tanpa kunci. Tidak embed PDF di halaman. */
-  async function handleBuatPdfPreview(sj: SuratJalanWithItems) {
-    const doc = pdfById[sj.id] ?? (await generatePdf(sj));
-    if (!doc) return;
-    await downloadPdfForPrint(doc.bytes, suratJalanPdfFilename(sj.nomor));
-  }
-
   async function handleCetak(sj: SuratJalanWithItems) {
     if (sj.dicetak_at) return;
-    const filename = suratJalanPdfFilename(sj.nomor);
     const ok = window.confirm(
-      `Unduh ${filename} untuk dicetak?\n\nSetelah unduh: buka file PDF → Ctrl+P → pilih Epson LX310, kertas NCR, skala 100%.\nJangan tutup tab MaxiSteel.\nSetelah ini tombol Print terkunci.`,
+      "Cetak surat jalan sekali ke Epson LX310?\n\nPDF dibuka di tab baru — pilih Epson LX310, Paper size 9.5\"×11\" (NCR), Portrait, skala 100% (jangan Fit to page).\nJangan tutup tab MaxiSteel.\nSetelah ini tombol Print terkunci.",
     );
     if (!ok) return;
     const doc = pdfById[sj.id] ?? (await generatePdf(sj));
     if (!doc) return;
-    await downloadPdfForPrint(doc.bytes, filename);
+    try {
+      await openPrinterDialog(doc.url, { paper: "ncr95x11" });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Gagal membuka dialog print");
+      return;
+    }
     const { error: err } = await supabase
       .from("surat_jalan")
       .update({
@@ -307,7 +304,7 @@ export function SuratJalanPanel({
     <section className="rounded-2xl border bg-white p-6 shadow-sm">
       <h3 className="font-semibold text-black">Surat jalan</h3>
       <p className="mt-1 text-sm text-black">
-        Format cetak Epson LX310 · kertas NCR. Tanggal otomatis hari dibuat.
+        Format cetak Epson LX310 · NCR 9.5″×11″ (lebar pin). Tanggal otomatis hari dibuat.
       </p>
 
       {error ? (
@@ -499,21 +496,20 @@ export function SuratJalanPanel({
 
               <div className="mt-4 border-t border-slate-100 pt-3">
                 <p className="text-xs font-medium text-black">
-                  PDF · Cetak LX310 (NCR)
+                  Preview · PDF · Cetak LX310 (NCR)
                 </p>
                 <p className="mt-1 text-xs text-slate-600">
-                  Preview/Print mengunduh file PDF (tidak menampilkan PDF di
-                  halaman — itu yang membuat Chrome keluar dari MaxiSteel). Buka
-                  file unduhan, lalu Ctrl+P ke Epson LX310 (NCR, 100%).
+                  Pilih Epson LX310 · Paper size 9.5″×11″ · Portrait · skala 100% /
+                  Actual size. Print membuka tab baru.
                 </p>
                 <div className="mt-2 flex flex-wrap gap-2">
                   <button
                     type="button"
                     disabled={busy || sj.items.length === 0}
-                    onClick={() => void handleBuatPdfPreview(sj)}
+                    onClick={() => void generatePdf(sj)}
                     className="rounded-lg border border-slate-900 bg-slate-200 px-3 py-1.5 text-xs text-black disabled:opacity-60"
                   >
-                    {busy ? "Menyiapkan…" : "Preview (unduh)"}
+                    {busy ? "Menyiapkan…" : "Preview"}
                   </button>
                   {!pdfLocked ? (
                     <button
@@ -552,6 +548,13 @@ export function SuratJalanPanel({
                     </button>
                   )}
                 </div>
+                {pdfById[sj.id]?.url ? (
+                  <iframe
+                    title={`Preview surat jalan ${sj.nomor}`}
+                    src={pdfById[sj.id]!.url}
+                    className="mt-3 h-[420px] w-full rounded-xl border border-slate-300 bg-white"
+                  />
+                ) : null}
               </div>
             </li>
           );

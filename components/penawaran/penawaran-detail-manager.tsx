@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { PekerjaanListManager } from "@/components/pekerjaan/pekerjaan-list-manager";
+import { PenawaranDokumenRingkas } from "@/components/penawaran/penawaran-dokumen-ringkas";
 import { MoneyInput } from "@/components/ui/money-input";
 import { ProgressBar } from "@/components/ui/progress-bar";
 import { useProtectedAction } from "@/hooks/use-protected-action";
@@ -14,6 +15,7 @@ import type {
 } from "@/lib/database.types";
 import { formatCurrency, formatDate, parseNumberId } from "@/lib/format";
 import {
+  hitungTotalPenawaran,
   labelJenisPembayaran,
   persentaseGabunganKeuanganPekerjaan,
   ringkasanKeuanganPenawaran,
@@ -54,8 +56,13 @@ export function PenawaranDetailManager({
   const supabase = useMemo(() => createSupabaseBrowserClient(), []);
   const runProtected = useProtectedAction();
   const [penawaran, setPenawaran] = useState<Penawaran>(initialPenawaran);
-  const [nilaiDraft, setNilaiDraft] = useState(
-    String(initialPenawaran.nilai_total ?? 0),
+  const [jumlahHargaDraft, setJumlahHargaDraft] = useState(
+    String(
+      initialPenawaran.jumlah_harga ?? initialPenawaran.nilai_total ?? 0,
+    ),
+  );
+  const [diskonDraft, setDiskonDraft] = useState(
+    String(initialPenawaran.diskon ?? 0),
   );
   const [nilaiSaving, setNilaiSaving] = useState(false);
   const [pembayaran, setPembayaran] =
@@ -95,7 +102,10 @@ export function PenawaranDetailManager({
       }
 
       setPenawaran(pn.data);
-      setNilaiDraft(String(pn.data.nilai_total ?? 0));
+      setJumlahHargaDraft(
+        String(pn.data.jumlah_harga ?? pn.data.nilai_total ?? 0),
+      );
+      setDiskonDraft(String(pn.data.diskon ?? 0));
       setPembayaran(pb.data ?? []);
       setError(null);
     } catch (e) {
@@ -145,13 +155,24 @@ export function PenawaranDetailManager({
     [],
   );
 
+  const totalDraft = useMemo(
+    () => hitungTotalPenawaran(parseNumberId(jumlahHargaDraft), parseNumberId(diskonDraft)),
+    [jumlahHargaDraft, diskonDraft],
+  );
+
   async function saveNilaiTotal() {
     setNilaiSaving(true);
     setError(null);
-    const nilai = parseNumberId(nilaiDraft);
+    const jumlahHarga = parseNumberId(jumlahHargaDraft);
+    const diskon = parseNumberId(diskonDraft);
+    if (diskon > jumlahHarga) {
+      setNilaiSaving(false);
+      setError("Diskon tidak boleh melebihi Jumlah harga.");
+      return;
+    }
     const { error: err } = await supabase
       .from("penawaran")
-      .update({ nilai_total: nilai })
+      .update({ jumlah_harga: jumlahHarga, diskon })
       .eq("id", penawaranId);
     setNilaiSaving(false);
     if (err) {
@@ -281,6 +302,8 @@ export function PenawaranDetailManager({
         </div>
       </div>
 
+      <PenawaranDokumenRingkas penawaranId={penawaranId} />
+
       {error ? (
         <p className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-black">
           {error}
@@ -290,8 +313,8 @@ export function PenawaranDetailManager({
       <section className="rounded-2xl border bg-white p-6 shadow-sm">
         <h3 className="font-semibold text-black">Nilai penawaran</h3>
         <p className="mt-1 text-xs text-slate-600">
-          Nilai total diisi manual (nilai kontrak). Tidak diganti otomatis dari
-          harga jual item. Pembayaran, invoice, dan surat jalan dikelola di{" "}
+          Jumlah harga − Diskon = Total. Total dipakai untuk DP (50%), cicilan,
+          dan pelunasan. Kelola pembayaran di{" "}
           <Link href={`/modal/proyek/${lokasiId}`} className="underline">
             Modal
           </Link>
@@ -299,21 +322,32 @@ export function PenawaranDetailManager({
         </p>
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
           <form
-            className="rounded-xl border border-slate-100 bg-slate-50 px-4 py-3"
+            className="space-y-3 rounded-xl border border-slate-100 bg-slate-50 px-4 py-3"
             onSubmit={(e) => {
               e.preventDefault();
               runProtected(() => void saveNilaiTotal());
             }}
           >
             <MoneyInput
-              label="Nilai total"
-              value={nilaiDraft}
-              onChange={setNilaiDraft}
+              label="Jumlah harga"
+              value={jumlahHargaDraft}
+              onChange={setJumlahHargaDraft}
             />
+            <MoneyInput
+              label="Diskon"
+              value={diskonDraft}
+              onChange={setDiskonDraft}
+            />
+            <div className="rounded-lg border border-slate-200 bg-white px-3 py-2">
+              <p className="text-xs font-medium text-slate-600">Total</p>
+              <p className="mt-0.5 text-sm font-semibold tabular-nums text-black">
+                {formatCurrency(totalDraft)}
+              </p>
+            </div>
             <button
               type="submit"
               disabled={nilaiSaving}
-              className="mt-3 rounded-xl border border-slate-900 bg-slate-200 px-4 py-2 text-sm text-black disabled:opacity-60"
+              className="rounded-xl border border-slate-900 bg-slate-200 px-4 py-2 text-sm text-black disabled:opacity-60"
             >
               {nilaiSaving ? "Menyimpan…" : "Simpan nilai"}
             </button>

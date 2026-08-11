@@ -20,6 +20,92 @@ export function sumPembayaran(
     .reduce((acc, row) => acc + Number(row.jumlah), 0);
 }
 
+/** DP yang ditagih default = 50% dari nilai total penawaran. */
+export const PERSEN_DP_DEFAULT = 0.5;
+
+export function nilaiDpDefault(nilaiTotal: number) {
+  const total = Number(nilaiTotal) || 0;
+  if (total <= 0) return 0;
+  return Math.round(total * PERSEN_DP_DEFAULT);
+}
+
+/** Total = Jumlah harga − Diskon (tidak negatif). */
+export function hitungTotalPenawaran(jumlahHarga: number, diskon: number) {
+  return Math.max(0, (Number(jumlahHarga) || 0) - (Number(diskon) || 0));
+}
+
+export function sumNilaiInvoice(
+  invoices: Pick<InvoicePenawaran, "jenis" | "nilai">[],
+  jenis: InvoicePenawaran["jenis"] | InvoicePenawaran["jenis"][],
+) {
+  const want = Array.isArray(jenis) ? jenis : [jenis];
+  return invoices
+    .filter((row) => want.includes(row.jenis))
+    .reduce((acc, row) => acc + (Number(row.nilai) || 0), 0);
+}
+
+/**
+ * Pelunasan yang ditagih = total penawaran − DP − semua cicilan (berdasarkan invoice).
+ * Juga dipakai sebagai sisa belum ditagih (saran nilai cicilan berikutnya).
+ */
+export function nilaiPelunasanDariInvoice(
+  nilaiTotal: number,
+  invoices: Pick<InvoicePenawaran, "jenis" | "nilai">[],
+) {
+  const total = Number(nilaiTotal) || 0;
+  const dp = sumNilaiInvoice(invoices, "utama");
+  const cicilan = sumNilaiInvoice(invoices, "cicilan");
+  return Math.max(0, total - dp - cicilan);
+}
+
+/** Total nilai invoice yang sudah dibuat (semua jenis). */
+export function sumSemuaNilaiInvoice(
+  invoices: Pick<InvoicePenawaran, "nilai">[],
+) {
+  return invoices.reduce((acc, row) => acc + (Number(row.nilai) || 0), 0);
+}
+
+/**
+ * Riwayat invoice sampai (inkl.) invoice saat ini — untuk ringkasan PDF.
+ * Invoice belakangan tidak ikut, agar PDF DP tidak berubah setelah cicilan.
+ */
+export function riwayatInvoiceSampai(
+  invoices: Pick<
+    InvoicePenawaran,
+    "id" | "jenis" | "nilai" | "tanggal" | "created_at"
+  >[],
+  current: Pick<InvoicePenawaran, "id" | "tanggal" | "created_at">,
+) {
+  const key = (r: { tanggal: string; created_at: string; id: string }) =>
+    `${r.tanggal}|${r.created_at}|${r.id}`;
+  const currentKey = key(current);
+  return invoices
+    .filter((row) => key(row) <= currentKey)
+    .slice()
+    .sort(
+      (a, b) =>
+        a.tanggal.localeCompare(b.tanggal) ||
+        a.created_at.localeCompare(b.created_at) ||
+        a.id.localeCompare(b.id),
+    )
+    .map((row) => ({
+      id: row.id,
+      jenis: row.jenis,
+      nilai: Number(row.nilai) || 0,
+      tanggal: row.tanggal,
+    }));
+}
+
+/** @deprecated pakai sumNilaiInvoiceSebelum — menghitung semua invoice lain termasuk yang belakangan. */
+export function sumNilaiInvoiceSelain(
+  invoices: Pick<InvoicePenawaran, "id" | "nilai">[],
+  excludeId: string | null | undefined,
+) {
+  return invoices
+    .filter((row) => !excludeId || row.id !== excludeId)
+    .reduce((acc, row) => acc + (Number(row.nilai) || 0), 0);
+}
+
 export function ringkasanKeuanganPenawaran(
   penawaran: Pick<Penawaran, "nilai_total">,
   pembayaran: PembayaranPenawaran[],
@@ -92,18 +178,49 @@ export function labelStatusPoBahan(status: string) {
   return "Draft";
 }
 
-export function labelJenisPembayaran(jenis: PembayaranPenawaran["jenis"]) {
-  if (jenis === "dp") return "Downpayment";
-  if (jenis === "cicilan_bertahap") return "Cicilan Bertahap";
+export function labelJenisPembayaran(
+  jenis: PembayaranPenawaran["jenis"],
+  urutanCicilan?: number | null,
+) {
+  if (jenis === "dp") return "Pembayaran DP";
+  if (jenis === "cicilan_bertahap") {
+    return urutanCicilan && urutanCicilan > 0
+      ? `Cicilan ${urutanCicilan}`
+      : "Cicilan";
+  }
   return "Pelunasan";
+}
+
+/** Urutan Cicilan N dari riwayat pembayaran (1-based). */
+export function nomorUrutCicilanPembayaran(
+  rows: Pick<PembayaranPenawaran, "id" | "jenis" | "tanggal_bayar" | "created_at">[],
+  pembayaranId: string,
+): number | null {
+  const cicilan = rows
+    .filter((r) => r.jenis === "cicilan_bertahap")
+    .slice()
+    .sort(
+      (a, b) =>
+        a.tanggal_bayar.localeCompare(b.tanggal_bayar) ||
+        a.created_at.localeCompare(b.created_at) ||
+        a.id.localeCompare(b.id),
+    );
+  const idx = cicilan.findIndex((r) => r.id === pembayaranId);
+  return idx >= 0 ? idx + 1 : null;
+}
+
+export function nextNomorCicilanPembayaran(
+  rows: Pick<PembayaranPenawaran, "jenis">[],
+) {
+  return rows.filter((r) => r.jenis === "cicilan_bertahap").length + 1;
 }
 
 export const OPSI_JENIS_PEMBAYARAN: {
   value: PembayaranPenawaran["jenis"];
   label: string;
 }[] = [
-  { value: "dp", label: "Downpayment" },
-  { value: "cicilan_bertahap", label: "Cicilan Bertahap" },
+  { value: "dp", label: "Pembayaran DP" },
+  { value: "cicilan_bertahap", label: "Cicilan" },
   { value: "pelunasan", label: "Pelunasan" },
 ];
 
@@ -132,10 +249,42 @@ export function opsiInvoiceDariDokumen(
 
 export function labelJenisInvoice(
   jenis: InvoicePenawaran["jenis"] | null | undefined,
+  urutanCicilan?: number | null,
 ): string {
-  if (jenis === "cicilan") return "Cicilan";
+  if (jenis === "cicilan") {
+    return urutanCicilan && urutanCicilan > 0
+      ? `Cicilan ${urutanCicilan}`
+      : "Cicilan";
+  }
   if (jenis === "pelunasan") return "Pelunasan";
-  return "Utama";
+  return "Pembayaran DP";
+}
+
+/** Urutan Cicilan N dari daftar invoice (1-based). */
+export function nomorUrutCicilanInvoice(
+  invoices: Pick<
+    InvoicePenawaran,
+    "id" | "jenis" | "tanggal" | "created_at"
+  >[],
+  invoiceId: string,
+): number | null {
+  const cicilan = invoices
+    .filter((r) => r.jenis === "cicilan")
+    .slice()
+    .sort(
+      (a, b) =>
+        a.tanggal.localeCompare(b.tanggal) ||
+        a.created_at.localeCompare(b.created_at) ||
+        a.id.localeCompare(b.id),
+    );
+  const idx = cicilan.findIndex((r) => r.id === invoiceId);
+  return idx >= 0 ? idx + 1 : null;
+}
+
+export function nextNomorCicilanInvoice(
+  invoices: Pick<InvoicePenawaran, "jenis">[],
+) {
+  return invoices.filter((r) => r.jenis === "cicilan").length + 1;
 }
 
 /** Pelunasan lunas di penawaran → bobot pelunasan item = Sudah. */

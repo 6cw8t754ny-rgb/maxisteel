@@ -44,13 +44,11 @@ export function todayLocalISO() {
  */
 export function formatDate(value: string) {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(value.trim());
-  const date = m
-    ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
-    : new Date(value);
+  if (m) return `${m[3]}/${m[2]}/${m[1]}`;
+  const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat("id-ID", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  }).format(date);
+  const d = String(date.getDate()).padStart(2, "0");
+  const mo = String(date.getMonth() + 1).padStart(2, "0");
+  const y = date.getFullYear();
+  return `${d}/${mo}/${y}`;
 }

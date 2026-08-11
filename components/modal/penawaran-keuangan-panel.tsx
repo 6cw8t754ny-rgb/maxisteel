@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { InvoicePenawaranBlocks } from "@/components/modal/invoice-penawaran-blocks";
 import { PoBahanPanel } from "@/components/modal/po-bahan-panel";
+import { PenawaranDokumenRingkas } from "@/components/penawaran/penawaran-dokumen-ringkas";
 import { SuratJalanPanel } from "@/components/penawaran/surat-jalan-panel";
 import { AuthorHint } from "@/components/auth/author-hint";
 import { useEditAuth } from "@/components/edit-auth/edit-auth-provider";
@@ -19,6 +20,8 @@ import type {
 import { formatCurrency, formatDate, parseNumberId, todayLocalISO } from "@/lib/format";
 import {
   labelJenisPembayaran,
+  nextNomorCicilanPembayaran,
+  nomorUrutCicilanPembayaran,
   OPSI_JENIS_PEMBAYARAN,
   ringkasanKeuanganPenawaran,
 } from "@/lib/penawaran";
@@ -31,6 +34,8 @@ type Props = {
   penawaranNomor: string;
   penawaranNama: string;
   nilaiTotal: number;
+  jumlahHarga?: number;
+  diskon?: number;
   kontraktorNama: string;
   alamatProyek: string;
   initialPembayaran?: PembayaranPenawaran[];
@@ -46,6 +51,8 @@ export function PenawaranKeuanganPanel({
   penawaranNomor,
   penawaranNama,
   nilaiTotal,
+  jumlahHarga: jumlahHargaProp = 0,
+  diskon: diskonProp = 0,
   kontraktorNama,
   alamatProyek,
   initialPembayaran = [],
@@ -58,6 +65,8 @@ export function PenawaranKeuanganPanel({
   const runProtected = useProtectedAction();
   const { auditInsert, canDelete, canSeeAuthor } = useEditAuth();
   const [nilai, setNilai] = useState(nilaiTotal);
+  const [jumlahHarga, setJumlahHarga] = useState(jumlahHargaProp);
+  const [diskon, setDiskon] = useState(diskonProp);
   const [pembayaran, setPembayaran] =
     useState<PembayaranPenawaran[]>(initialPembayaran);
   const [authorNames, setAuthorNames] = useState<Record<string, string>>({});
@@ -93,7 +102,7 @@ export function PenawaranKeuanganPanel({
       const [pn, pb, iv, sj] = await Promise.all([
         supabase
           .from("penawaran")
-          .select("nilai_total, nomor")
+          .select("nilai_total, jumlah_harga, diskon, nomor")
           .eq("id", penawaranId)
           .maybeSingle(),
         supabase
@@ -117,7 +126,13 @@ export function PenawaranKeuanganPanel({
         setError(pn.error.message);
         return;
       }
-      if (pn.data) setNilai(Number(pn.data.nilai_total) || 0);
+      if (pn.data) {
+        setNilai(Number(pn.data.nilai_total) || 0);
+        setJumlahHarga(
+          Number(pn.data.jumlah_harga) || Number(pn.data.nilai_total) || 0,
+        );
+        setDiskon(Number(pn.data.diskon) || 0);
+      }
       const pays = (pb.data ?? []) as PembayaranPenawaran[];
       setPembayaran(pays);
       const ids = [
@@ -293,8 +308,12 @@ export function PenawaranKeuanganPanel({
           {ringkasan.sisaTagihan === 0 && ringkasan.nilaiTotal > 0
             ? " · Lunas"
             : ""}
+          . Sisa turun setelah dicatat di Riwayat pembayaran (bukan hanya buat
+          invoice).
         </p>
       </div>
+
+      <PenawaranDokumenRingkas penawaranId={penawaranId} compact />
 
       <section className="rounded-2xl border bg-white p-5 shadow-sm">
         <h3 className="font-semibold text-black">Pembayaran</h3>
@@ -308,8 +327,8 @@ export function PenawaranKeuanganPanel({
             <table className="w-full min-w-[560px] border-collapse text-left text-sm">
               <thead>
                 <tr className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">
-                  <th className="px-3 py-2 font-medium">Tanggal</th>
-                  <th className="px-3 py-2 font-medium">Keterangan</th>
+                  <th className="px-3 py-2 font-medium">Tanggal masuk</th>
+                  <th className="px-3 py-2 font-medium">Jenis / Keterangan</th>
                   <th className="px-3 py-2 font-medium text-right">Jumlah</th>
                   <th className="px-3 py-2 font-medium">Bukti</th>
                   <th className="px-3 py-2 font-medium" />
@@ -322,7 +341,9 @@ export function PenawaranKeuanganPanel({
                     if (byDate !== 0) return byDate;
                     return a.created_at.localeCompare(b.created_at);
                   })
-                  .map((row) => (
+                  .map((row) => {
+                    const urutan = nomorUrutCicilanPembayaran(pembayaran, row.id);
+                    return (
                     <tr
                       key={row.id}
                       className="border-b border-slate-100 align-top"
@@ -332,7 +353,7 @@ export function PenawaranKeuanganPanel({
                       </td>
                       <td className="max-w-[280px] px-3 py-3 text-black">
                         <p className="font-medium">
-                          {labelJenisPembayaran(row.jenis)}
+                          {labelJenisPembayaran(row.jenis, urutan)}
                         </p>
                         {row.keterangan ? (
                           <p className="mt-0.5 text-xs text-slate-600">
@@ -389,7 +410,8 @@ export function PenawaranKeuanganPanel({
                         ) : null}
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
               </tbody>
             </table>
           )}
@@ -416,7 +438,9 @@ export function PenawaranKeuanganPanel({
             >
               {OPSI_JENIS_PEMBAYARAN.map((opsi) => (
                 <option key={opsi.value} value={opsi.value}>
-                  {opsi.label}
+                  {opsi.value === "cicilan_bertahap"
+                    ? `Cicilan ${nextNomorCicilanPembayaran(pembayaran)}`
+                    : opsi.label}
                 </option>
               ))}
             </select>
@@ -428,7 +452,7 @@ export function PenawaranKeuanganPanel({
             required
           />
           <Field
-            label="Tanggal bayar"
+            label="Tanggal masuk"
             value={payForm.tanggal_bayar}
             onChange={(v) => setPayForm({ ...payForm, tanggal_bayar: v })}
             type="date"
@@ -489,7 +513,8 @@ export function PenawaranKeuanganPanel({
         penawaranNomor={penawaranNomor}
         penawaranNama={penawaranNama}
         nilaiTotal={nilai}
-        sisaTagihan={ringkasan.sisaTagihan}
+        jumlahHarga={jumlahHarga}
+        diskon={diskon}
         kontraktorNama={kontraktorNama}
         alamatProyek={alamatProyek}
         invoices={invoices}

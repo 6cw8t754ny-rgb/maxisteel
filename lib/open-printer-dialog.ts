@@ -1,81 +1,134 @@
 /**
- * Simpan PDF tanpa pernah menavigasi tab MaxiSteel.
+ * Cetak PDF di tab baru — tidak menimpa tab MaxiSteel.
+ * (iframe print / document.write di parent sering membuat Chrome "keluar" dari app)
  *
- * Penyebab "keluar dari software" yang sering:
- * 1. iframe/embed PDF di halaman → tombol print di viewer Chrome mengganti tab
- * 2. <a download> yang gagal → browser membuka blob: di tab yang sama
+ * @param options.paper — "ncr95x11" → helper cetak dengan @page 9.5in × 11in
+ *   agar dialog Print menampilkan / memilih ukuran kertas NCR itu.
  */
+export async function openPrinterDialog(
+  pdfUrl: string,
+  options?: { paper?: "ncr95x11" },
+): Promise<void> {
+  if (options?.paper === "ncr95x11") {
+    await openNcrPaperPrinterDialog(pdfUrl);
+    return;
+  }
 
-function triggerAnchorDownload(url: string, filename: string, targetBlank: boolean) {
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  a.rel = "noopener";
-  if (targetBlank) a.target = "_blank";
-  a.style.display = "none";
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
+  const popup = window.open(pdfUrl, "_blank");
+  if (!popup || popup === window) {
+    throw new Error(
+      "Popup diblokir. Izinkan popup untuk domain ini, lalu coba Print lagi.",
+    );
+  }
+
+  await waitPopupReady(popup);
+
+  try {
+    popup.focus();
+    popup.print();
+  } catch {
+    /* user bisa Ctrl+P di tab PDF */
+  }
 }
 
+function waitPopupReady(popup: Window): Promise<void> {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      resolve();
+    };
+    popup.addEventListener("load", () => finish());
+    setTimeout(finish, 1500);
+  });
+}
+
+/**
+ * Cetak Surat Jalan / PO ke LX310.
+ * CSS @page size 9.5in × 11in membantu Chrome menampilkan ukuran itu di Paper size.
+ * (Daftar lengkap tetap dari driver printer — tambah form custom di Windows bila perlu.)
+ */
+async function openNcrPaperPrinterDialog(pdfUrl: string): Promise<void> {
+  const popup = window.open("", "_blank");
+  if (!popup || popup === window) {
+    throw new Error(
+      "Popup diblokir. Izinkan popup untuk domain ini, lalu coba Print lagi.",
+    );
+  }
+
+  const safeUrl = pdfUrl.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+  popup.document.open();
+  popup.document.write(`<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <title>Cetak NCR 9.5 × 11</title>
+  <style>
+    /* NCR continuous 9.5" × 11" — muncul di opsi Paper size bila didukung browser/driver */
+    @page {
+      size: 9.5in 11in;
+      margin: 0;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #525659;
+    }
+    .sheet {
+      width: 9.5in;
+      height: 11in;
+      margin: 0 auto;
+      background: #fff;
+    }
+    embed, iframe {
+      display: block;
+      width: 9.5in;
+      height: 11in;
+      border: 0;
+    }
+    @media print {
+      html, body { background: #fff; }
+      .sheet { margin: 0; box-shadow: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="sheet">
+    <embed src="${safeUrl}" type="application/pdf" width="684" height="792" />
+  </div>
+  <script>
+    (function () {
+      function go() {
+        try { window.focus(); window.print(); } catch (e) {}
+      }
+      setTimeout(go, 700);
+    })();
+  </script>
+</body>
+</html>`);
+  popup.document.close();
+}
+
+/** Unduh file PDF (file.PDF) tanpa ganti tab MaxiSteel. */
 export async function downloadPdfForPrint(
   bytes: Uint8Array,
   filename: string,
 ): Promise<void> {
   const copy = Uint8Array.from(bytes);
   const blob = new Blob([copy], { type: "application/pdf" });
-
-  // Paling aman: dialog "Save As" native — tidak ganti tab
-  const w = window as Window & {
-    showSaveFilePicker?: (options: {
-      suggestedName?: string;
-      types?: { description: string; accept: Record<string, string[]> }[];
-    }) => Promise<{
-      createWritable: () => Promise<{
-        write: (data: Blob | Uint8Array) => Promise<void>;
-        close: () => Promise<void>;
-      }>;
-    }>;
-  };
-
-  if (typeof w.showSaveFilePicker === "function") {
-    try {
-      const handle = await w.showSaveFilePicker({
-        suggestedName: filename,
-        types: [
-          {
-            description: "PDF",
-            accept: { "application/pdf": [".pdf"] },
-          },
-        ],
-      });
-      const writable = await handle.createWritable();
-      await writable.write(blob);
-      await writable.close();
-      return;
-    } catch (err) {
-      // User cancel → jangan fallback navigasi
-      if (err instanceof DOMException && err.name === "AbortError") return;
-      // Lanjut ke fallback unduh
-    }
-  }
-
   const url = URL.createObjectURL(blob);
-  try {
-    // target=_blank: kalau download diabaikan browser, PDF buka tab baru
-    // (bukan menimpa MaxiSteel)
-    triggerAnchorDownload(url, filename, true);
-  } finally {
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
-  }
-}
-
-/** @deprecated */
-export async function openPrinterDialog(
-  _pdfUrl: string,
-  opts?: { bytes?: Uint8Array; filename?: string },
-): Promise<void> {
-  if (opts?.bytes && opts.filename) {
-    await downloadPdfForPrint(opts.bytes, opts.filename);
-  }
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.rel = "noopener";
+  a.target = "_blank";
+  a.style.display = "none";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }

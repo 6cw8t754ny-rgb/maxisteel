@@ -122,6 +122,8 @@ export type Database = {
           nama: string;
           tanggal: string;
           nilai_total: number;
+          jumlah_harga: number;
+          diskon: number;
           target_dp: number;
           keterangan: string;
           file_pdf: string;
@@ -136,6 +138,8 @@ export type Database = {
           nama: string;
           tanggal?: string;
           nilai_total?: number;
+          jumlah_harga?: number;
+          diskon?: number;
           target_dp?: number;
           keterangan?: string;
           file_pdf?: string;
@@ -146,6 +150,8 @@ export type Database = {
           nama?: string;
           tanggal?: string;
           nilai_total?: number;
+          jumlah_harga?: number;
+          diskon?: number;
           target_dp?: number;
           keterangan?: string;
           file_pdf?: string;
@@ -369,6 +375,7 @@ export type Database = {
           uraian: string;
           ukuran: string;
           qty: number;
+          harga_satuan: number;
           created_by: string | null;
           updated_by: string | null;
           created_at: string;
@@ -379,6 +386,7 @@ export type Database = {
           uraian?: string;
           ukuran?: string;
           qty?: number;
+          harga_satuan?: number;
           created_by?: string | null;
           updated_by?: string | null;
         };
@@ -386,6 +394,7 @@ export type Database = {
           uraian?: string;
           ukuran?: string;
           qty?: number;
+          harga_satuan?: number;
           created_by?: string | null;
           updated_by?: string | null;
         };
@@ -407,6 +416,8 @@ export type Database = {
           pelunasan_pembayaran: Database["public"]["Enums"]["pelunasan_pembayaran"];
           persentase_total: number;
           harga_jual: number;
+          ukuran: string;
+          qty: number;
           tim_tukang_id: string | null;
           tim_las_id: string | null;
           tim_finishing_id: string | null;
@@ -419,6 +430,8 @@ export type Database = {
           selesai_las: string | null;
           mulai_finishing: string | null;
           selesai_finishing: string | null;
+          mulai_las_tetap: string | null;
+          mulai_finishing_tetap: string | null;
           jadwal_siap_at: string | null;
           created_at: string;
           updated_at: string;
@@ -435,6 +448,8 @@ export type Database = {
           invoice?: Database["public"]["Enums"]["opsi_invoice"];
           pelunasan_pembayaran?: Database["public"]["Enums"]["pelunasan_pembayaran"];
           harga_jual?: number;
+          ukuran?: string;
+          qty?: number;
           tim_tukang_id?: string | null;
           tim_las_id?: string | null;
           tim_finishing_id?: string | null;
@@ -447,6 +462,8 @@ export type Database = {
           selesai_las?: string | null;
           mulai_finishing?: string | null;
           selesai_finishing?: string | null;
+          mulai_las_tetap?: string | null;
+          mulai_finishing_tetap?: string | null;
           jadwal_siap_at?: string | null;
         };
         Update: {
@@ -460,6 +477,8 @@ export type Database = {
           invoice?: Database["public"]["Enums"]["opsi_invoice"];
           pelunasan_pembayaran?: Database["public"]["Enums"]["pelunasan_pembayaran"];
           harga_jual?: number;
+          ukuran?: string;
+          qty?: number;
           tim_tukang_id?: string | null;
           tim_las_id?: string | null;
           tim_finishing_id?: string | null;
@@ -472,6 +491,8 @@ export type Database = {
           selesai_las?: string | null;
           mulai_finishing?: string | null;
           selesai_finishing?: string | null;
+          mulai_las_tetap?: string | null;
+          mulai_finishing_tetap?: string | null;
           jadwal_siap_at?: string | null;
         };
         Relationships: [];

@@ -110,7 +110,9 @@ export function roleAllowsPath(role: AppUserRole, pathname: string): boolean {
       path === "/modal" ||
       path.startsWith("/modal/") ||
       path === "/finance" ||
-      path.startsWith("/finance/")
+      path.startsWith("/finance/") ||
+      path === "/dokumen" ||
+      path.startsWith("/dokumen/")
     );
   }
 
@@ -133,6 +135,7 @@ export function navItemsForRole(role: AppUserRole): NavItem[] {
     { href: "/", label: "Management" },
     { href: "/kontraktor", label: "Kontraktor" },
     { href: "/modal", label: "Modal" },
+    { href: "/dokumen", label: "Dokumen" },
     { href: "/finance", label: "Finance" },
     { href: "/produksi", label: "Produksi" },
     { href: "/gambar-drafter", label: "Gambar Drafter" },

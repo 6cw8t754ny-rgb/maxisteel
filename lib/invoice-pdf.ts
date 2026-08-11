@@ -1,37 +1,15 @@
-import fontkit from "@pdf-lib/fontkit";
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 
 import { formatCurrency, formatNumberId } from "@/lib/format";
 
-const DINPRO_REGULAR_URL = "/fonts/DINPro.otf";
-const DINPRO_BOLD_URL = "/fonts/DINPro-Bold.otf";
-
-async function fetchFontBytes(url: string): Promise<Uint8Array | null> {
-  try {
-    const res = await fetch(url);
-    if (!res.ok) return null;
-    return new Uint8Array(await res.arrayBuffer());
-  } catch {
-    return null;
-  }
-}
-
-/** Muat DINPro Regular + Bold; fallback Helvetica bila file tidak ada. */
+/**
+ * Helvetica standar PDF — selalu rapi di preview/cetak.
+ * (DINPro OTF sebelumnya pecah saat di-embed lewat fontkit.)
+ */
 async function embedInvoiceFonts(doc: PDFDocument): Promise<{
   font: PDFFont;
   fontBold: PDFFont;
 }> {
-  doc.registerFontkit(fontkit);
-  const [regular, bold] = await Promise.all([
-    fetchFontBytes(DINPRO_REGULAR_URL),
-    fetchFontBytes(DINPRO_BOLD_URL),
-  ]);
-  if (regular && bold) {
-    return {
-      font: await doc.embedFont(regular, { subset: true }),
-      fontBold: await doc.embedFont(bold, { subset: true }),
-    };
-  }
   return {
     font: await doc.embedFont(StandardFonts.Helvetica),
     fontBold: await doc.embedFont(StandardFonts.HelveticaBold),
@@ -45,6 +23,12 @@ export type InvoicePdfItem = {
   harga: number;
 };
 
+export type InvoicePdfRiwayat = {
+  tanggal: string;
+  jenis: "utama" | "cicilan" | "pelunasan";
+  nilai: number;
+};
+
 export type InvoicePdfInput = {
   /** Bytes PDF kop surat; jika kosong, halaman putih A4 + teks MAXISTEEL kanan atas. */
   kopBytes: ArrayBuffer | Uint8Array | null;
@@ -56,8 +40,17 @@ export type InvoicePdfInput = {
   penawaran?: string;
   /** Label baris penawaran; default "Penawaran". */
   penawaranLabel?: string;
+  /** Total setelah diskon (= Jumlah di ringkasan). */
   nilai: number;
-  downpayment: number;
+  /** Jumlah harga sebelum diskon (opsional). */
+  jumlahHarga?: number;
+  /** Diskon penawaran (opsional). */
+  diskon?: number;
+  /**
+   * Riwayat tagihan sampai invoice ini (DP + cicilan + …), urut tanggal.
+   * Format cetak: Downpayment / tanggal cicilan → nilai.
+   */
+  riwayatBayar?: InvoicePdfRiwayat[];
   keterangan: string;
   items: InvoicePdfItem[];
   /** Offset konten dari atas halaman (pt). Default lebih longgar agar tidak menabrak kop. */
@@ -75,15 +68,10 @@ const BLACK = rgb(0.08, 0.08, 0.08);
 const MUTED = rgb(0.25, 0.25, 0.25);
 const GRID = rgb(0.45, 0.45, 0.45);
 const PAD = 7; // padding dalam sel
-/** Tracking antar huruf (pt) — DINPro agak rapat, sedikit dilonggarkan agar enak dibaca. */
-const CHAR_SPACING = 0.45;
-/** Tracking ekstra untuk angka / kode nomor (digit DINPro cenderung rapat). */
-const CHAR_SPACING_NUM = 0.9;
-
 /** INV2608001 → "INV 2608 001" (hanya tampilan PDF). */
 function formatNomorDisplay(nomor: string) {
   const raw = String(nomor || "").trim();
-  const m = /^(INV|SJ)(\d{2})(\d{2})(\d{3})$/i.exec(raw);
+  const m = /^(INV|SJ|PO)(\d{2})(\d{2})(\d{3})$/i.exec(raw);
   if (m) return `${m[1].toUpperCase()} ${m[2]}${m[3]} ${m[4]}`;
   // Pola lain: huruf + angka → sisip spasi
   const m2 = /^([A-Za-z]+)[-_]?(\d+)$/.exec(raw);
@@ -91,14 +79,18 @@ function formatNomorDisplay(nomor: string) {
   return raw;
 }
 
-function spacingFor(text: string) {
-  const t = toWinAnsi(text);
-  if (!t) return CHAR_SPACING;
-  const digits = (t.match(/\d/g) || []).length;
-  // Kode dokumen / angka murni / nilai uang → tracking lebih longgar
-  if (digits >= 3) return CHAR_SPACING_NUM;
-  if (/^(INV|SJ)\b/i.test(t)) return CHAR_SPACING_NUM;
-  return CHAR_SPACING;
+/** Contoh: Bandung, 10/08/2026 */
+function tanggalBandung(tanggalISO: string, kota: string) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(tanggalISO.trim());
+  if (!m) return `${kota}, -`;
+  return `${kota}, ${m[3]}/${m[2]}/${m[1]}`;
+}
+
+/** Contoh: 10/08/2026 */
+function formatTanggalPendek(tanggalISO: string) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(tanggalISO || "").trim());
+  if (!m) return "";
+  return `${m[3]}/${m[2]}/${m[1]}`;
 }
 
 const BULAN_ID = [
@@ -116,18 +108,12 @@ const BULAN_ID = [
   "Desember",
 ];
 
-/** Contoh: Bandung, 10 Agustus 2026 — pakai tanggal hari invoice dibuat. */
-function tanggalBandung(tanggalISO: string, kota: string) {
-  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(tanggalISO.trim());
-  if (!m) {
-    const m2 = /^(\d{4})-(\d{2})/.exec(tanggalISO.trim());
-    if (!m2) return `${kota}, -`;
-    const month = BULAN_ID[Number(m2[2]) - 1] ?? m2[2];
-    return `${kota}, ${month} ${m2[1]}`;
-  }
-  const day = String(Number(m[3]));
-  const month = BULAN_ID[Number(m[2]) - 1] ?? m[2];
-  return `${kota}, ${day} ${month} ${m[1]}`;
+/** Contoh: 20 April 2026 (format mockup invoice) */
+function formatTanggalPanjang(tanggalISO: string) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(tanggalISO || "").trim());
+  if (!m) return "";
+  const bulan = BULAN_ID[Number(m[2]) - 1] || m[2];
+  return `${Number(m[3])} ${bulan} ${m[1]}`;
 }
 
 function toWinAnsi(text: string) {
@@ -140,20 +126,12 @@ function toWinAnsi(text: string) {
     .replace(/[^\x09\x0A\x0D\x20-\x7E]/g, "");
 }
 
-/** Lebar teks termasuk character spacing (tracking). */
-function textWidth(
-  font: PDFFont,
-  text: string,
-  size: number,
-  charSpacing?: number,
-) {
+function textWidth(font: PDFFont, text: string, size: number) {
   const t = toWinAnsi(text);
   if (!t) return 0;
-  const spacing = charSpacing ?? spacingFor(t);
-  return font.widthOfTextAtSize(t, size) + Math.max(0, t.length - 1) * spacing;
+  return font.widthOfTextAtSize(t, size);
 }
 
-/** Gambar teks dengan tracking antar huruf agar tidak saling bertabrakan. */
 function drawText(
   page: PDFPage,
   text: string,
@@ -162,17 +140,10 @@ function drawText(
   font: PDFFont,
   size: number,
   color = BLACK,
-  charSpacing?: number,
 ) {
   const t = toWinAnsi(text);
   if (!t) return;
-  const spacing = charSpacing ?? spacingFor(t);
-  let cx = x;
-  for (let i = 0; i < t.length; i++) {
-    const ch = t[i];
-    page.drawText(ch, { x: cx, y, size, font, color });
-    cx += font.widthOfTextAtSize(ch, size) + spacing;
-  }
+  page.drawText(t, { x, y, size, font, color });
 }
 
 function drawRight(
@@ -183,13 +154,11 @@ function drawRight(
   font: PDFFont,
   size: number,
   color = BLACK,
-  charSpacing?: number,
 ) {
   const t = toWinAnsi(text);
   if (!t) return;
-  const spacing = charSpacing ?? spacingFor(t);
-  const w = textWidth(font, t, size, spacing);
-  drawText(page, t, right - w, y, font, size, color, spacing);
+  const w = textWidth(font, t, size);
+  drawText(page, t, right - w, y, font, size, color);
 }
 
 function truncate(font: PDFFont, text: string, size: number, maxWidth: number) {
@@ -288,10 +257,7 @@ export async function buildInvoicePdf(input: InvoicePdfInput): Promise<Uint8Arra
 
   const kota = input.kota ?? "Bandung";
   const penandatangan = input.penandatangan ?? "Edward Ivan Salim";
-  const bankLines = input.bankLines ?? [
-    "* Pembayaran dapat ditransfer melalui rek BCA a/n Edward Ivan Salim",
-    "No. AC 8100 74 9999",
-  ];
+  const bankLines = input.bankLines ?? ["BCA a/n Edward Ivan Salim"];
 
   // Ruang atas: lebih besar jika ada kop agar tidak tumpang tindih logo
   const contentTop =
@@ -345,16 +311,7 @@ export async function buildInvoicePdf(input: InvoicePdfInput): Promise<Uint8Arra
       }
     } else {
       const display = truncate(font, value, metaSize, metaMaxW - labelW);
-      drawText(
-        page,
-        display,
-        MARGIN_X + labelW,
-        y,
-        font,
-        metaSize,
-        BLACK,
-        spacingFor(display),
-      );
+      drawText(page, display, MARGIN_X + labelW, y, font, metaSize, BLACK);
       y -= metaGap;
     }
   }
@@ -375,9 +332,8 @@ export async function buildInvoicePdf(input: InvoicePdfInput): Promise<Uint8Arra
   drawText(page, "di tempat", MARGIN_X, y, font, metaSize, MUTED);
   y -= 22;
 
-  // —— Tabel ——
+  // —— Tabel (rapatkan ke 1 lembar bila tanggung; multi-halaman hanya jika perlu) ——
   const tableW = width - MARGIN_X * 2;
-  // Proporsi kolom: keterangan lebar, angka cukup untuk Rp jutaan
   const widths = [
     tableW * 0.36, // Keterangan
     tableW * 0.14, // Ukuran
@@ -394,63 +350,74 @@ export async function buildInvoicePdf(input: InvoicePdfInput): Promise<Uint8Arra
     }
   }
   const headers = ["Keterangan", "Ukuran", "Jumlah", "Harga", "Jumlah Harga"];
-  const rowH = 24;
-  const headerH = 26;
-  const cellSize = 8.5;
-  const headerSize = 8.5;
-
-  // Pastikan ada ruang footer (~160pt)
-  const footerReserve = 160;
-  const minYTable = MARGIN_BOTTOM + footerReserve;
-
-  // Header
-  let headerBottom = y - headerH;
-  for (let i = 0; i < widths.length; i++) {
-    drawCellBorder(page, colX[i], headerBottom, widths[i], headerH);
-  }
-  const headerTextY = cellTextY(headerBottom, headerH, headerSize);
-  headers.forEach((h, i) => {
-    if (i >= 2) {
-      drawRight(
-        page,
-        h,
-        colX[i] + widths[i] - PAD,
-        headerTextY,
-        fontBold,
-        headerSize,
-      );
-    } else {
-      drawText(page, h, colX[i] + PAD, headerTextY, fontBold, headerSize);
-    }
-  });
-  y = headerBottom;
+  const ROW_H_IDEAL = 24;
+  const ROW_H_MIN = 15;
+  const HEADER_H = 26;
+  const diskonAmt = Math.max(0, Number(input.diskon) || 0);
+  const jumlahHargaAmt = Math.max(0, Number(input.jumlahHarga) || 0);
+  const showDiskon = diskonAmt > 0;
+  const riwayatBayar = input.riwayatBayar ?? [];
+  // Ringkasan: Jumlah (+diskon) + riwayat + Sisa Tagihan
+  const footerReserve =
+    150 + (showDiskon ? 36 : 0) + Math.max(1, riwayatBayar.length) * 16 + 40;
+  const contTop = Math.round((28 / 25.4) * 72);
 
   const items = input.items.length
     ? input.items
     : [{ keterangan: "", ukuran: "", jumlah: 0, harga: 0 }];
 
-  const maxBodyRows = Math.max(
-    1,
-    Math.floor((y - minYTable) / rowH),
-  );
-  const bodyRows = Math.min(Math.max(items.length, 6), maxBodyRows);
-  let sumJumlahHarga = 0;
+  /** Coba muatkan semua item di halaman ini dengan menyusutkan tinggi baris. */
+  function fitRowHeight(tableTopY: number, count: number): number | null {
+    if (count <= 0) return ROW_H_IDEAL;
+    const avail = tableTopY - HEADER_H - (MARGIN_BOTTOM + footerReserve);
+    if (avail < ROW_H_MIN) return null;
+    if (count * ROW_H_IDEAL <= avail) return ROW_H_IDEAL;
+    if (count * ROW_H_MIN > avail) return null;
+    return Math.max(ROW_H_MIN, Math.floor(avail / count));
+  }
 
-  for (let i = 0; i < bodyRows; i++) {
-    const bottom = y - rowH;
-    for (let c = 0; c < widths.length; c++) {
-      drawCellBorder(page, colX[c], bottom, widths[c], rowH);
+  function drawTableHeader(p: PDFPage, topY: number, headerH: number, headerSize: number) {
+    const headerBottom = topY - headerH;
+    for (let i = 0; i < widths.length; i++) {
+      drawCellBorder(p, colX[i], headerBottom, widths[i], headerH);
     }
-    const item = items[i];
+    const headerTextY = cellTextY(headerBottom, headerH, headerSize);
+    headers.forEach((h, i) => {
+      if (i >= 2) {
+        drawRight(
+          p,
+          h,
+          colX[i] + widths[i] - PAD,
+          headerTextY,
+          fontBold,
+          headerSize,
+        );
+      } else {
+        drawText(p, h, colX[i] + PAD, headerTextY, fontBold, headerSize);
+      }
+    });
+    return headerBottom;
+  }
+
+  function drawBodyRow(
+    p: PDFPage,
+    topY: number,
+    rowH: number,
+    cellSize: number,
+    item: InvoicePdfItem | undefined,
+  ) {
+    const bottom = topY - rowH;
+    for (let c = 0; c < widths.length; c++) {
+      drawCellBorder(p, colX[c], bottom, widths[c], rowH);
+    }
+    let lineTotal = 0;
     if (item) {
       const qty = Number(item.jumlah ?? 1) || 0;
       const harga = Number(item.harga) || 0;
-      const lineTotal = qty * harga;
-      sumJumlahHarga += lineTotal;
+      lineTotal = qty * harga;
       const textY = cellTextY(bottom, rowH, cellSize);
-
       drawText(
-        page,
+        p,
         truncate(font, item.keterangan || "", cellSize, widths[0] - PAD * 2),
         colX[0] + PAD,
         textY,
@@ -458,7 +425,7 @@ export async function buildInvoicePdf(input: InvoicePdfInput): Promise<Uint8Arra
         cellSize,
       );
       drawText(
-        page,
+        p,
         truncate(font, item.ukuran || "", cellSize, widths[1] - PAD * 2),
         colX[1] + PAD,
         textY,
@@ -467,7 +434,7 @@ export async function buildInvoicePdf(input: InvoicePdfInput): Promise<Uint8Arra
       );
       if (qty) {
         drawRight(
-          page,
+          p,
           formatNumberId(qty),
           colX[2] + widths[2] - PAD,
           textY,
@@ -477,7 +444,7 @@ export async function buildInvoicePdf(input: InvoicePdfInput): Promise<Uint8Arra
       }
       if (harga) {
         drawRight(
-          page,
+          p,
           formatNumberId(harga),
           colX[3] + widths[3] - PAD,
           textY,
@@ -487,7 +454,7 @@ export async function buildInvoicePdf(input: InvoicePdfInput): Promise<Uint8Arra
       }
       if (lineTotal) {
         drawRight(
-          page,
+          p,
           formatNumberId(lineTotal),
           colX[4] + widths[4] - PAD,
           textY,
@@ -496,45 +463,188 @@ export async function buildInvoicePdf(input: InvoicePdfInput): Promise<Uint8Arra
         );
       }
     }
-    y = bottom;
+    return { bottom, lineTotal };
   }
 
-  // —— Ringkasan (kanan, di bawah tabel, spasi longgar) ——
-  const total = Number(input.nilai) || sumJumlahHarga;
-  const dp = Number(input.downpayment) || 0;
-  const sisa = Math.max(0, total - dp);
+  let sumJumlahHarga = 0;
+  let itemIdx = 0;
+  let firstTablePage = true;
 
-  y -= 20;
+  // Halaman 1: kalau tanggung, rapatkan baris agar tetap 1 lembar.
+  const squeezeRowH = fitRowHeight(y, items.length);
+  const singlePage = squeezeRowH != null;
+
+  while (itemIdx < items.length) {
+    if (!firstTablePage) {
+      page = out.addPage([width, height]);
+      y = height - contTop;
+      drawText(
+        page,
+        `Invoice ${formatNomorDisplay(input.nomor || "")} (lanjutan)`,
+        MARGIN_X,
+        y,
+        font,
+        9,
+        MUTED,
+      );
+      y -= 18;
+    }
+
+    const rowH =
+      firstTablePage && singlePage ? squeezeRowH! : ROW_H_IDEAL;
+    const cellSize = rowH >= 20 ? 8.5 : rowH >= 17 ? 8 : 7.5;
+    const headerSize = cellSize;
+    const headerH = Math.max(20, Math.round(HEADER_H * (rowH / ROW_H_IDEAL)));
+
+    y = drawTableHeader(page, y, headerH, headerSize);
+
+    const remaining = items.length - itemIdx;
+    const fitWithFooter = Math.max(
+      0,
+      Math.floor((y - (MARGIN_BOTTOM + footerReserve)) / rowH),
+    );
+    const fitTight = Math.max(
+      0,
+      Math.floor((y - (MARGIN_BOTTOM + 36)) / rowH),
+    );
+
+    let drawCount: number;
+    if (singlePage && firstTablePage) {
+      // Semua item; pad kosong min 6 hanya jika tinggi baris masih ideal (longgar).
+      const padTarget =
+        items.length < 6 && rowH === ROW_H_IDEAL
+          ? Math.min(6, fitWithFooter)
+          : remaining;
+      drawCount = Math.max(remaining, padTarget);
+    } else {
+      const canFinish = remaining <= fitWithFooter && fitWithFooter > 0;
+      const capacity = canFinish ? fitWithFooter : Math.max(fitTight, 1);
+      drawCount = canFinish
+        ? Math.min(
+            Math.max(remaining, firstTablePage && remaining < 6 ? 6 : remaining),
+            capacity,
+          )
+        : Math.min(remaining, capacity);
+    }
+
+    for (let i = 0; i < drawCount; i++) {
+      const item = itemIdx < items.length ? items[itemIdx] : undefined;
+      if (item) itemIdx += 1;
+      const { bottom, lineTotal } = drawBodyRow(
+        page,
+        y,
+        rowH,
+        cellSize,
+        item,
+      );
+      sumJumlahHarga += lineTotal;
+      y = bottom;
+    }
+
+    firstTablePage = false;
+    if (itemIdx >= items.length) break;
+  }
+
+  // Jika tabel mengisi sampai bawah, taruh ringkasan + footer di halaman baru.
+  if (y < MARGIN_BOTTOM + footerReserve) {
+    page = out.addPage([width, height]);
+    y = height - contTop;
+    drawText(
+      page,
+      `Invoice ${formatNomorDisplay(input.nomor || "")} (lanjutan)`,
+      MARGIN_X,
+      y,
+      font,
+      9,
+      MUTED,
+    );
+    y -= 24;
+  }
+
+  // —— Ringkasan (format: Jumlah → Downpayment → tanggal cicilan → Sisa Tagihan)
+  const totalSetelahDiskon = Number(input.nilai) || sumJumlahHarga;
+  const jumlahSebelum =
+    jumlahHargaAmt > 0
+      ? jumlahHargaAmt
+      : showDiskon
+        ? totalSetelahDiskon + diskonAmt
+        : totalSetelahDiskon;
+  const totalRiwayat = riwayatBayar.reduce(
+    (acc, r) => acc + (Number(r.nilai) || 0),
+    0,
+  );
+  const sisaTagihan = Math.max(0, totalSetelahDiskon - totalRiwayat);
+
+  y -= 22;
   const summaryLabelX = colX[3];
   const summaryRight = colX[4] + widths[4];
-  const summaryLines: [string, string][] = [
-    ["Jumlah", formatCurrency(total)],
-    ["Downpayment", formatCurrency(dp)],
-    ["Sisa Tagihan", formatCurrency(sisa)],
-  ];
-  const summaryGap = 16;
-  for (let i = 0; i < summaryLines.length; i++) {
-    const [label, value] = summaryLines[i];
-    const isLast = i === summaryLines.length - 1;
-    drawText(page, label, summaryLabelX, y, isLast ? fontBold : font, 10);
-    drawRight(
-      page,
-      value,
-      summaryRight,
-      y,
-      isLast ? fontBold : font,
-      10,
+  const summaryGap = 15;
+
+  type SummaryLine = {
+    label: string;
+    value: string;
+    bold?: boolean;
+    ruleBefore?: boolean;
+    doubleUnderline?: boolean;
+  };
+  const summaryLines: SummaryLine[] = [];
+  if (showDiskon) {
+    summaryLines.push(
+      { label: "Jumlah harga", value: formatCurrency(jumlahSebelum) },
+      { label: "Diskon", value: formatCurrency(diskonAmt) },
     );
-    if (isLast) {
-      // garis tipis di bawah sisa tagihan
+  }
+  summaryLines.push({
+    label: "Jumlah",
+    value: formatCurrency(totalSetelahDiskon),
+  });
+  for (const r of riwayatBayar) {
+    if (r.jenis === "utama") {
+      summaryLines.push({
+        label: "Downpayment",
+        value: formatCurrency(r.nilai),
+      });
+    } else {
+      // Cicilan / pelunasan: label = tanggal masuk saja
+      summaryLines.push({
+        label: formatTanggalPanjang(r.tanggal) || formatTanggalPendek(r.tanggal) || "—",
+        value: formatCurrency(r.nilai),
+      });
+    }
+  }
+  summaryLines.push({
+    label: "Sisa Tagihan",
+    value: formatCurrency(sisaTagihan),
+    ruleBefore: true,
+    doubleUnderline: true,
+  });
+
+  for (const line of summaryLines) {
+    if (line.ruleBefore) {
+      y -= 4;
       page.drawLine({
-        start: { x: summaryLabelX, y: y - 4 },
+        start: { x: summaryLabelX, y: y + 10 },
+        end: { x: summaryRight, y: y + 10 },
+        thickness: 0.7,
+        color: GRID,
+      });
+      y -= 4;
+    }
+    const f = line.bold ? fontBold : font;
+    drawText(page, line.label, summaryLabelX, y, f, 10);
+    drawRight(page, line.value, summaryRight, y, f, 10);
+    if (line.doubleUnderline) {
+      // Double underline hanya di bawah nilai (bukan full baris)
+      const valueW = textWidth(f, line.value, 10);
+      const ux0 = summaryRight - valueW;
+      page.drawLine({
+        start: { x: ux0, y: y - 4 },
         end: { x: summaryRight, y: y - 4 },
         thickness: 0.8,
         color: GRID,
       });
       page.drawLine({
-        start: { x: summaryLabelX, y: y - 6.5 },
+        start: { x: ux0, y: y - 6.5 },
         end: { x: summaryRight, y: y - 6.5 },
         thickness: 0.8,
         color: GRID,
@@ -543,7 +653,7 @@ export async function buildInvoicePdf(input: InvoicePdfInput): Promise<Uint8Arra
     y -= summaryGap;
   }
 
-  // —— Footer dua kolom (kiri keterangan/bank, kanan tanda tangan) ——
+  // —— Footer dua kolom (kiri bank, kanan tanda tangan) ——
   y -= 28;
   const footerTop = Math.max(y, MARGIN_BOTTOM + 100);
   y = footerTop;
@@ -551,15 +661,16 @@ export async function buildInvoicePdf(input: InvoicePdfInput): Promise<Uint8Arra
   const leftColW = width * 0.58 - MARGIN_X;
   const rightEdge = width - MARGIN_X;
 
-  drawText(page, "Keterangan :", MARGIN_X, y, fontBold, 10);
-  let leftY = y - 14;
+  let leftY = y;
   if (input.keterangan?.trim()) {
+    drawText(page, "Keterangan :", MARGIN_X, leftY, fontBold, 10);
+    leftY -= 14;
     const ketLines = wrapLines(font, input.keterangan.trim(), 9, leftColW, 3);
     for (const line of ketLines) {
       drawText(page, line, MARGIN_X, leftY, font, 9);
       leftY -= 12;
     }
-    leftY -= 4;
+    leftY -= 6;
   }
   for (const line of bankLines) {
     drawText(
@@ -574,10 +685,16 @@ export async function buildInvoicePdf(input: InvoicePdfInput): Promise<Uint8Arra
     leftY -= 12;
   }
 
-  // Tanda tangan di bawah blok Keterangan + rekening (kiri)
   const signY = Math.max(leftY - 8, MARGIN_BOTTOM + 60);
   drawRight(page, "Hormat Kami,", rightEdge, signY, font, 10);
-  drawRight(page, penandatangan, rightEdge, Math.max(signY - 52, MARGIN_BOTTOM + 8), font, 10);
+  drawRight(
+    page,
+    penandatangan,
+    rightEdge,
+    Math.max(signY - 52, MARGIN_BOTTOM + 8),
+    font,
+    10,
+  );
 
   return out.save();
 }

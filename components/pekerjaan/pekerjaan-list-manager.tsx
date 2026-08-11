@@ -109,7 +109,13 @@ type Props = {
   onHargaJualChange?: () => void;
 };
 
-const emptyForm = { nama: "", tipe: "jasa" as TipePekerjaan, harga_jual: "" };
+const emptyForm = {
+  nama: "",
+  tipe: "jasa" as TipePekerjaan,
+  ukuran: "",
+  qty: "1",
+  harga_jual: "",
+};
 
 const JASA_BAHAN_LABELS: { key: keyof PekerjaanStages; label: string; table: StageTable }[] = [
   { key: "gambarKerja", label: "Gambar Kerja", table: "gambar_kerja" },
@@ -178,7 +184,8 @@ export function PekerjaanListManager({
   const [editForm, setEditForm] = useState<{
     nama: string;
     tipe: TipePekerjaan;
-  }>({ nama: "", tipe: "jasa" });
+    ukuran: string;
+  }>({ nama: "", tipe: "jasa", ukuran: "" });
   const [loading, setLoading] = useState(initialPekerjaan.length === 0);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -647,14 +654,18 @@ export function PekerjaanListManager({
 
   function startEditItem(item: Pekerjaan) {
     setEditingId(item.id);
-    setEditForm({ nama: item.nama, tipe: item.tipe });
+    setEditForm({
+      nama: item.nama,
+      tipe: item.tipe,
+      ukuran: item.ukuran || "",
+    });
     setSuccess(null);
     setError(null);
   }
 
   function cancelEditItem() {
     setEditingId(null);
-    setEditForm({ nama: "", tipe: "jasa" });
+    setEditForm({ nama: "", tipe: "jasa", ukuran: "" });
   }
 
   async function saveEditItem(item: Pekerjaan) {
@@ -665,13 +676,16 @@ export function PekerjaanListManager({
     }
     const tipeChanged = editForm.tipe !== item.tipe;
     const namaChanged = nama !== item.nama;
-    if (!tipeChanged && !namaChanged) {
+    const ukuranNext = editForm.ukuran.trim();
+    const ukuranChanged = ukuranNext !== (item.ukuran || "");
+    if (!tipeChanged && !namaChanged && !ukuranChanged) {
       cancelEditItem();
       return;
     }
 
     const payload: Database["public"]["Tables"]["pekerjaan"]["Update"] = {
       nama,
+      ukuran: ukuranNext,
     };
 
     if (tipeChanged) {
@@ -745,7 +759,7 @@ export function PekerjaanListManager({
     setSuccess(
       tipeChanged
         ? `Item diperbarui · tipe diganti ke ${labelTipePekerjaan(editForm.tipe)}.`
-        : "Nama item disimpan.",
+        : "Item disimpan.",
     );
     await load();
   }
@@ -761,6 +775,8 @@ export function PekerjaanListManager({
         ...(penawaranId ? { penawaran_id: penawaranId } : {}),
         nama,
         tipe: form.tipe,
+        ukuran: form.ukuran.trim(),
+        qty: Math.max(0.01, parseNumberId(form.qty) || 1),
         harga_jual: canEditHarga ? parseNumberId(form.harga_jual) : 0,
         opsi_downpayment: "tidak" as const,
         invoice: "belum" as const,
@@ -778,9 +794,9 @@ export function PekerjaanListManager({
         .single();
 
       if (insertError) {
-        // Fallback: skema lama masih wajib downpayment_id / tanpa harga_jual
+        // Fallback: skema lama masih wajib downpayment_id / tanpa harga_jual / ukuran / qty
         const downpaymentId = await ensureDownpayment();
-        const { harga_jual: _hj, ...rest } = payload;
+        const { harga_jual: _hj, ukuran: _uk, qty: _qty, ...rest } = payload;
         const fallbackPayload = isMissingColumnError(insertError.message)
           ? { ...rest, downpayment_id: downpaymentId }
           : { ...payload, downpayment_id: downpaymentId };
@@ -833,17 +849,22 @@ export function PekerjaanListManager({
     }
   }
 
-  async function saveHargaJual(item: Pekerjaan, jumlah: number) {
+  async function saveHargaQty(
+    item: Pekerjaan,
+    input: { qty: number; hargaSatuan: number },
+  ) {
     setError(null);
+    const qty = Math.max(0.01, Number(input.qty) || 1);
+    const harga_jual = Math.max(0, Number(input.hargaSatuan) || 0);
     const { error: err } = await supabase
       .from("pekerjaan")
-      .update({ harga_jual: Math.max(0, jumlah) })
+      .update({ qty, harga_jual })
       .eq("id", item.id);
     if (err) {
       setError(err.message);
       return;
     }
-    setSuccess("Harga jual disimpan.");
+    setSuccess("Jumlah & harga satuan disimpan.");
     onHargaJualChange?.();
     await load();
   }
@@ -957,12 +978,43 @@ export function PekerjaanListManager({
                 <option value="jasa_bahan">Jasa + Bahan</option>
               </select>
             </label>
-            {canEditHarga ? (
-              <MoneyInput
-                label="Harga jual"
-                value={form.harga_jual}
-                onChange={(v) => setForm({ ...form, harga_jual: v })}
+            <label className="block text-sm font-medium text-black">
+              Ukuran
+              <input
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-black"
+                value={form.ukuran}
+                placeholder="Opsional — mis. 6m, 120×80"
+                onChange={(e) => setForm({ ...form, ukuran: e.target.value })}
               />
+            </label>
+            {canEditHarga ? (
+              <>
+                <label className="block text-sm font-medium text-black">
+                  Jumlah
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-black tabular-nums"
+                    value={form.qty}
+                    placeholder="1"
+                    onChange={(e) => setForm({ ...form, qty: e.target.value })}
+                  />
+                </label>
+                <MoneyInput
+                  label="Harga satuan"
+                  value={form.harga_jual}
+                  onChange={(v) => setForm({ ...form, harga_jual: v })}
+                />
+                <p className="text-sm text-slate-700">
+                  Jumlah keseluruhan{" "}
+                  <span className="font-semibold tabular-nums text-black">
+                    {formatCurrency(
+                      Math.max(0.01, parseNumberId(form.qty) || 1) *
+                        parseNumberId(form.harga_jual),
+                    )}
+                  </span>
+                </p>
+              </>
             ) : null}
             <p className="text-xs text-slate-600">
               Progress diisi di Produksi.
@@ -1087,6 +1139,20 @@ export function PekerjaanListManager({
                                 <option value="jasa_bahan">Jasa + Bahan</option>
                               </select>
                             </label>
+                            <label className="block text-sm font-medium text-black">
+                              Ukuran
+                              <input
+                                className="mt-1 w-full rounded-xl border px-3 py-2 text-sm"
+                                value={editForm.ukuran}
+                                placeholder="Opsional — mis. 6m, 120×80"
+                                onChange={(e) =>
+                                  setEditForm((f) => ({
+                                    ...f,
+                                    ukuran: e.target.value,
+                                  }))
+                                }
+                              />
+                            </label>
                             {editForm.tipe !== item.tipe ? (
                               <p className="text-xs text-amber-800">
                                 Ganti tipe akan menyesuaikan alur tahap & jadwal
@@ -1114,6 +1180,11 @@ export function PekerjaanListManager({
                             <p className="mt-1 text-lg font-semibold text-black">
                               {item.nama}
                             </p>
+                            {item.ukuran ? (
+                              <p className="mt-0.5 text-sm text-slate-600">
+                                Ukuran {item.ukuran}
+                              </p>
+                            ) : null}
                             <div className="mt-2 flex flex-wrap items-center gap-2">
                               <StatusBadge status={labelTipePekerjaan(item.tipe)} />
                             </div>
@@ -1127,20 +1198,24 @@ export function PekerjaanListManager({
                         {showHarga ? (
                           <div className="mt-3">
                             {canEditHarga ? (
-                              <HargaJualInline
-                                value={Number(item.harga_jual) || 0}
-                                busy={false}
-                                onSave={(jumlah) =>
+                              <HargaQtyInline
+                                qty={Number(item.qty) || 1}
+                                hargaSatuan={Number(item.harga_jual) || 0}
+                                onSave={(next) =>
                                   runProtected(() =>
-                                    void saveHargaJual(item, jumlah),
+                                    void saveHargaQty(item, next),
                                   )
                                 }
                               />
                             ) : (
                               <p className="text-sm text-black">
-                                Harga jual{" "}
+                                {Number(item.qty) || 1} ×{" "}
+                                {formatCurrency(Number(item.harga_jual) || 0)} ={" "}
                                 <span className="font-semibold tabular-nums">
-                                  {formatCurrency(Number(item.harga_jual) || 0)}
+                                  {formatCurrency(
+                                    (Number(item.qty) || 1) *
+                                      (Number(item.harga_jual) || 0),
+                                  )}
                                 </span>
                               </p>
                             )}
@@ -1478,35 +1553,66 @@ function StageRow({
   );
 }
 
-function HargaJualInline({
-  value,
+function HargaQtyInline({
+  qty,
+  hargaSatuan,
   onSave,
 }: {
-  value: number;
-  busy?: boolean;
-  onSave: (jumlah: number) => void;
+  qty: number;
+  hargaSatuan: number;
+  onSave: (input: { qty: number; hargaSatuan: number }) => void;
 }) {
-  const [draft, setDraft] = useState(String(value || ""));
+  const [draftQty, setDraftQty] = useState(String(qty || 1));
+  const [draftHarga, setDraftHarga] = useState(String(hargaSatuan || ""));
   useEffect(() => {
-    setDraft(String(value || ""));
-  }, [value]);
+    setDraftQty(String(qty || 1));
+  }, [qty]);
+  useEffect(() => {
+    setDraftHarga(String(hargaSatuan || ""));
+  }, [hargaSatuan]);
+
+  const total =
+    Math.max(0.01, parseNumberId(draftQty) || 1) * parseNumberId(draftHarga);
 
   return (
-    <div className="flex flex-wrap items-end gap-2">
-      <div className="min-w-[10rem] flex-1">
-        <MoneyInput
-          label="Harga jual"
-          value={draft}
-          onChange={setDraft}
-        />
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="block min-w-[5rem] text-sm font-medium text-black">
+          Jumlah
+          <input
+            type="text"
+            inputMode="decimal"
+            className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm tabular-nums text-black"
+            value={draftQty}
+            onChange={(e) => setDraftQty(e.target.value)}
+          />
+        </label>
+        <div className="min-w-[10rem] flex-1">
+          <MoneyInput
+            label="Harga satuan"
+            value={draftHarga}
+            onChange={setDraftHarga}
+          />
+        </div>
+        <button
+          type="button"
+          className="rounded-lg border border-slate-900 bg-slate-200 px-3 py-2 text-xs font-medium text-black"
+          onClick={() =>
+            onSave({
+              qty: Math.max(0.01, parseNumberId(draftQty) || 1),
+              hargaSatuan: parseNumberId(draftHarga),
+            })
+          }
+        >
+          Simpan
+        </button>
       </div>
-      <button
-        type="button"
-        className="rounded-lg border border-slate-900 bg-slate-200 px-3 py-2 text-xs font-medium text-black"
-        onClick={() => onSave(parseNumberId(draft))}
-      >
-        Simpan
-      </button>
+      <p className="text-sm text-slate-700">
+        Jumlah keseluruhan{" "}
+        <span className="font-semibold tabular-nums text-black">
+          {formatCurrency(total)}
+        </span>
+      </p>
     </div>
   );
 }

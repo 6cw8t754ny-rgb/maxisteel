@@ -29,7 +29,7 @@ export default async function JadwalProduksiPage() {
     supabase
       .from("pekerjaan")
       .select(
-        "id, nama, tipe, lokasi_id, tim_las_id, tim_finishing_id, mulai_las, selesai_las, mulai_finishing, selesai_finishing, mulai_rencana, selesai_rencana, jadwal_siap_at, estimasi_hari_perakitan, estimasi_hari_pemasangan, estimasi_hari_finishing",
+        "id, nama, tipe, lokasi_id, tim_las_id, tim_finishing_id, mulai_las, selesai_las, mulai_finishing, selesai_finishing, mulai_rencana, selesai_rencana, mulai_las_tetap, mulai_finishing_tetap, jadwal_siap_at, estimasi_hari_perakitan, estimasi_hari_pemasangan, estimasi_hari_finishing",
       )
       .in("tipe", ["jasa", "jasa_bahan"]),
     supabase.from("gambar_kerja").select("pekerjaan_id, status"),
@@ -78,6 +78,8 @@ export default async function JadwalProduksiPage() {
       selesaiFinishing: pk.selesai_finishing,
       mulaiRencana: pk.mulai_rencana,
       selesaiRencana: pk.selesai_rencana,
+      mulaiLasTetap: pk.mulai_las_tetap,
+      mulaiFinishingTetap: pk.mulai_finishing_tetap,
       jadwalSiapAt: pk.jadwal_siap_at,
       estimasiHariPerakitan: pk.estimasi_hari_perakitan ?? 3,
       estimasiHariPemasangan:
@@ -96,7 +98,7 @@ export default async function JadwalProduksiPage() {
   return (
     <AppShell
       title="Jadwal Produksi"
-      description="Pilih sendiri tim per item: Jasa → Team Finishing; Jasa+Bahan → Las + Finishing. Tanggal dihitung otomatis."
+      description="Pilih tim per item. Opsional: Mulai min. Las/Finishing agar tidak mulai sebelum tanggal itu."
     >
       {error ? (
         <p className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-black">

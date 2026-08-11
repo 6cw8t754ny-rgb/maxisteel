@@ -76,7 +76,7 @@ export default async function PenawaranDetailPage({ params }: Props) {
   return (
     <AppShell
       title="Detail Penawaran"
-      description="Item pekerjaan untuk penawaran ini. Pembayaran, invoice & surat jalan di Modal."
+      description="Item pekerjaan, dokumen (Invoice / Surat Jalan / PO), dan nilai penawaran."
     >
       <PenawaranDetailManager
         lokasiId={lokasi.id}

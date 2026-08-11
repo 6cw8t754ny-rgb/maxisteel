@@ -17,7 +17,7 @@ import {
   type JenisTimTukang,
   type TipeJadwalPekerjaan,
 } from "@/lib/jadwal-produksi";
-import { rescheduleAllJadwal, setTimPekerjaanAndReschedule, geserEstimasiAndReschedule } from "@/lib/jadwal-reschedule";
+import { rescheduleAllJadwal, setTimPekerjaanAndReschedule, setMulaiTetapAndReschedule, geserEstimasiAndReschedule } from "@/lib/jadwal-reschedule";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 export type JadwalTimRow = {
@@ -41,6 +41,8 @@ export type JadwalJobRow = {
   selesaiFinishing: string | null;
   mulaiRencana: string | null;
   selesaiRencana: string | null;
+  mulaiLasTetap: string | null;
+  mulaiFinishingTetap: string | null;
   jadwalSiapAt: string | null;
   estimasiHariPerakitan: number;
   estimasiHariPemasangan: number;
@@ -141,6 +143,8 @@ export function JadwalProduksiBoard({
       selesai_finishing: string | null;
       mulai_rencana: string | null;
       selesai_rencana: string | null;
+      mulai_las_tetap: string | null;
+      mulai_finishing_tetap: string | null;
       jadwal_siap_at: string | null;
       estimasi_hari_perakitan: number | null;
       estimasi_hari_pemasangan: number | null;
@@ -169,6 +173,8 @@ export function JadwalProduksiBoard({
         selesaiFinishing: pk.selesai_finishing,
         mulaiRencana: pk.mulai_rencana,
         selesaiRencana: pk.selesai_rencana,
+        mulaiLasTetap: pk.mulai_las_tetap,
+        mulaiFinishingTetap: pk.mulai_finishing_tetap,
         jadwalSiapAt: pk.jadwal_siap_at,
         estimasiHariPerakitan: pk.estimasi_hari_perakitan ?? 3,
         estimasiHariPemasangan:
@@ -193,7 +199,7 @@ export function JadwalProduksiBoard({
       supabase
         .from("pekerjaan")
         .select(
-          "id, nama, tipe, lokasi_id, tim_las_id, tim_finishing_id, mulai_las, selesai_las, mulai_finishing, selesai_finishing, mulai_rencana, selesai_rencana, jadwal_siap_at, estimasi_hari_perakitan, estimasi_hari_pemasangan, estimasi_hari_finishing",
+          "id, nama, tipe, lokasi_id, tim_las_id, tim_finishing_id, mulai_las, selesai_las, mulai_finishing, selesai_finishing, mulai_rencana, selesai_rencana, mulai_las_tetap, mulai_finishing_tetap, jadwal_siap_at, estimasi_hari_perakitan, estimasi_hari_pemasangan, estimasi_hari_finishing",
         )
         .in("tipe", ["jasa", "jasa_bahan"]),
       supabase.from("gambar_kerja").select("pekerjaan_id, status"),
@@ -350,6 +356,31 @@ export function JadwalProduksiBoard({
       timLasId: job.tipe === "jasa" ? null : timLasId,
       timFinishingId,
     });
+    if (err) {
+      setError(err);
+      setBusy(false);
+      return;
+    }
+    await refreshFromDb();
+    setBusy(false);
+    router.refresh();
+  }
+
+  async function saveMulaiTetap(
+    job: JadwalJobRow,
+    mulaiLasTetap: string | null,
+    mulaiFinishingTetap: string | null,
+  ) {
+    setBusy(true);
+    setError(null);
+    const { error: err } = await setMulaiTetapAndReschedule(
+      supabase,
+      job.pekerjaanId,
+      {
+        mulaiLasTetap: job.tipe === "jasa" ? null : mulaiLasTetap,
+        mulaiFinishingTetap,
+      },
+    );
     if (err) {
       setError(err);
       setBusy(false);
@@ -738,8 +769,9 @@ export function JadwalProduksiBoard({
           setelah tim dipilih (FIFO per tim).{" "}
           <strong>Jasa</strong> cukup Team Finishing.{" "}
           <strong>Jasa + Bahan</strong> butuh Las + Finishing.{" "}
-          <strong>Lambat / Maju</strong> mengubah estimasi hari lalu menggeser
-          antrian di tim yang sama.
+          <strong>Mulai min.</strong> = tidak mulai sebelum tanggal itu; jika
+          tim sibuk, digeser. <strong>Lambat / Maju</strong> mengubah estimasi
+          hari lalu menggeser antrian di tim yang sama.
         </p>
 
         {jobs.length === 0 ? (
@@ -857,6 +889,96 @@ export function JadwalProduksiBoard({
                             </label>
                           </>
                         )}
+                      </div>
+
+                      <div className="mt-2 flex flex-wrap items-end gap-2">
+                        {!isJasa ? (
+                          <label className="text-xs text-slate-600">
+                            Mulai min. Las
+                            <div className="mt-1 flex items-center gap-1">
+                              <input
+                                type="date"
+                                className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-sm text-black"
+                                disabled={busy}
+                                value={job.mulaiLasTetap ?? ""}
+                                onChange={(e) => {
+                                  const v = e.target.value || null;
+                                  runProtected(() =>
+                                    void saveMulaiTetap(
+                                      job,
+                                      v,
+                                      job.mulaiFinishingTetap,
+                                    ),
+                                  );
+                                }}
+                              />
+                              {job.mulaiLasTetap ? (
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  title="Hapus pin Las"
+                                  onClick={() =>
+                                    runProtected(() =>
+                                      void saveMulaiTetap(
+                                        job,
+                                        null,
+                                        job.mulaiFinishingTetap,
+                                      ),
+                                    )
+                                  }
+                                  className="rounded-lg border border-slate-200 px-2 py-1.5 text-xs hover:bg-slate-50"
+                                >
+                                  Hapus
+                                </button>
+                              ) : null}
+                            </div>
+                          </label>
+                        ) : null}
+                        <label className="text-xs text-slate-600">
+                          Mulai min. {isJasa ? "Jasa" : "Finishing"}
+                          <div className="mt-1 flex items-center gap-1">
+                            <input
+                              type="date"
+                              className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-sm text-black"
+                              disabled={busy}
+                              value={job.mulaiFinishingTetap ?? ""}
+                              onChange={(e) => {
+                                const v = e.target.value || null;
+                                runProtected(() =>
+                                  void saveMulaiTetap(
+                                    job,
+                                    job.mulaiLasTetap,
+                                    v,
+                                  ),
+                                );
+                              }}
+                            />
+                            {job.mulaiFinishingTetap ? (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                title="Hapus pin"
+                                onClick={() =>
+                                  runProtected(() =>
+                                    void saveMulaiTetap(
+                                      job,
+                                      job.mulaiLasTetap,
+                                      null,
+                                    ),
+                                  )
+                                }
+                                className="rounded-lg border border-slate-200 px-2 py-1.5 text-xs hover:bg-slate-50"
+                              >
+                                Hapus
+                              </button>
+                            ) : null}
+                          </div>
+                        </label>
+                        {job.mulaiLasTetap || job.mulaiFinishingTetap ? (
+                          <span className="mb-1 rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-violet-900">
+                            Pin aktif
+                          </span>
+                        ) : null}
                       </div>
 
                       {isJasa ? (

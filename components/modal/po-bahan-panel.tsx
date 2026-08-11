@@ -3,10 +3,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { useEditAuth } from "@/components/edit-auth/edit-auth-provider";
+import { MoneyInput } from "@/components/ui/money-input";
 import type { PoBahan, PoBahanItem } from "@/lib/database.types";
 import { nextPoBahanNomor } from "@/lib/dokumen-nomor";
-import { formatDate, todayLocalISO } from "@/lib/format";
-import { downloadPdfForPrint } from "@/lib/open-printer-dialog";
+import { formatCurrency, formatDate, parseNumberId, todayLocalISO } from "@/lib/format";
+import { downloadPdfForPrint, openPrinterDialog } from "@/lib/open-printer-dialog";
 import { labelStatusPoBahan } from "@/lib/penawaran";
 import {
   buildPoBahanPdf,
@@ -43,7 +44,7 @@ export function PoBahanPanel({ penawaranId, initialList = [] }: Props) {
     keterangan: "",
   });
   const [itemForms, setItemForms] = useState<
-    Record<string, { item: string; ukuran: string; qty: string }>
+    Record<string, { item: string; ukuran: string; qty: string; harga: string }>
   >({});
   const [pdfById, setPdfById] = useState<Record<string, GeneratedPdf | null>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -152,18 +153,21 @@ export function PoBahanPanel({ penawaranId, initialList = [] }: Props) {
       item: "",
       ukuran: "",
       qty: "1",
+      harga: "",
     };
     const item = formState.item.trim();
     if (!item) {
       setError("Isi nama item dulu.");
       return;
     }
+    const harga = parseNumberId(formState.harga);
 
     const { error: err } = await supabase.from("po_bahan_item").insert({
       po_bahan_id: poBahanId,
       uraian: item,
       ukuran: formState.ukuran.trim(),
       qty: Number(formState.qty || 1),
+      harga_satuan: harga > 0 ? harga : 0,
     });
     if (err) {
       setError(err.message);
@@ -171,7 +175,7 @@ export function PoBahanPanel({ penawaranId, initialList = [] }: Props) {
     }
     setItemForms((prev) => ({
       ...prev,
-      [poBahanId]: { item: "", ukuran: "", qty: "1" },
+      [poBahanId]: { item: "", ukuran: "", qty: "1", harga: "" },
     }));
     await load();
   }
@@ -216,7 +220,7 @@ export function PoBahanPanel({ penawaranId, initialList = [] }: Props) {
   async function handleBuatPdf(po: PoBahanWithItems) {
     if (po.pdf_dibuat_at) return;
     const ok = window.confirm(
-      `Buat file PDF sekali dengan nama ${poBahanPdfFilename(po.nomor)}?\n\nSetelah ini tombol Buat PDF terkunci.`,
+      `Buat file PDF sekali dengan nama ${poBahanPdfFilename(po.nomor)}?\n\nSetelah ini tombol Buat PDF terkunci. Preview tetap bisa dibuka.`,
     );
     if (!ok) return;
     const doc = pdfById[po.id] ?? (await generatePdf(po));
@@ -230,22 +234,20 @@ export function PoBahanPanel({ penawaranId, initialList = [] }: Props) {
     else await load();
   }
 
-  async function handleBuatPdfPreview(po: PoBahanWithItems) {
-    const doc = pdfById[po.id] ?? (await generatePdf(po));
-    if (!doc) return;
-    await downloadPdfForPrint(doc.bytes, poBahanPdfFilename(po.nomor));
-  }
-
   async function handleCetak(po: PoBahanWithItems) {
     if (po.dicetak_at) return;
-    const filename = poBahanPdfFilename(po.nomor);
     const ok = window.confirm(
-      `Unduh ${filename} untuk dicetak?\n\nSetelah unduh: buka file PDF → Ctrl+P → pilih Epson LX310, kertas NCR, skala 100%.\nJangan tutup tab MaxiSteel.\nSetelah ini tombol Print terkunci.`,
+      "Cetak PO Bahan sekali ke Epson LX310?\n\nPDF dibuka di tab baru — pilih Epson LX310, Paper size 9.5\"×11\" (NCR), Portrait, skala 100% (jangan Fit to page).\nJangan tutup tab MaxiSteel.\nSetelah ini tombol Print terkunci.",
     );
     if (!ok) return;
     const doc = pdfById[po.id] ?? (await generatePdf(po));
     if (!doc) return;
-    await downloadPdfForPrint(doc.bytes, filename);
+    try {
+      await openPrinterDialog(doc.url, { paper: "ncr95x11" });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Gagal membuka dialog print");
+      return;
+    }
     const { error: err } = await supabase
       .from("po_bahan")
       .update({
@@ -279,7 +281,7 @@ export function PoBahanPanel({ penawaranId, initialList = [] }: Props) {
     <section className="rounded-2xl border bg-white p-6 shadow-sm">
       <h3 className="font-semibold text-black">PO Bahan</h3>
       <p className="mt-1 text-sm text-black">
-        Format mirip surat jalan · cetak Epson LX310 · kertas NCR. Tanggal otomatis
+        Format mirip surat jalan · cetak Epson LX310 · NCR 9.5″×11″ (lebar pin). Tanggal otomatis
         hari dibuat.
       </p>
 
@@ -343,6 +345,7 @@ export function PoBahanPanel({ penawaranId, initialList = [] }: Props) {
             item: "",
             ukuran: "",
             qty: "1",
+            harga: "",
           };
           const pdfLocked = Boolean(po.pdf_dibuat_at);
           const printLocked = Boolean(po.dicetak_at);
@@ -395,6 +398,9 @@ export function PoBahanPanel({ penawaranId, initialList = [] }: Props) {
                         {item.ukuran ? ` · ukuran ${item.ukuran}` : ""}
                         {" · qty "}
                         {item.qty}
+                        {Number(item.harga_satuan) > 0
+                          ? ` · ${formatCurrency(Number(item.harga_satuan))}`
+                          : ""}
                       </span>
                       <button
                         type="button"
@@ -407,7 +413,7 @@ export function PoBahanPanel({ penawaranId, initialList = [] }: Props) {
                   ))}
                 </ul>
 
-                <div className="mt-3 grid gap-2 sm:grid-cols-4">
+                <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
                   <label className="block text-xs font-medium sm:col-span-2">
                     Item
                     <input
@@ -450,6 +456,18 @@ export function PoBahanPanel({ penawaranId, initialList = [] }: Props) {
                       }
                     />
                   </label>
+                  <div className="text-xs [&_label]:text-xs [&_input]:rounded-lg [&_input]:px-2 [&_input]:py-1.5">
+                    <MoneyInput
+                      label="Harga satuan"
+                      value={itemForm.harga}
+                      onChange={(v) =>
+                        setItemForms((prev) => ({
+                          ...prev,
+                          [po.id]: { ...itemForm, harga: v },
+                        }))
+                      }
+                    />
+                  </div>
                 </div>
                 <button
                   type="button"
@@ -462,21 +480,20 @@ export function PoBahanPanel({ penawaranId, initialList = [] }: Props) {
 
               <div className="mt-4 border-t border-slate-100 pt-3">
                 <p className="text-xs font-medium text-black">
-                  PDF · Cetak LX310 (NCR)
+                  Preview · PDF · Cetak LX310 (NCR)
                 </p>
                 <p className="mt-1 text-xs text-slate-600">
-                  Preview/Print mengunduh file PDF (tidak menampilkan PDF di
-                  halaman — itu yang membuat Chrome keluar dari MaxiSteel). Buka
-                  file unduhan, lalu Ctrl+P ke Epson LX310 (NCR, 100%).
+                  Pilih Epson LX310 · Paper size 9.5″×11″ · Portrait · skala 100% /
+                  Actual size. Print membuka tab baru.
                 </p>
                 <div className="mt-2 flex flex-wrap gap-2">
                   <button
                     type="button"
                     disabled={busy || po.items.length === 0}
-                    onClick={() => void handleBuatPdfPreview(po)}
+                    onClick={() => void generatePdf(po)}
                     className="rounded-lg border border-slate-900 bg-slate-200 px-3 py-1.5 text-xs text-black disabled:opacity-60"
                   >
-                    {busy ? "Menyiapkan…" : "Preview (unduh)"}
+                    {busy ? "Menyiapkan…" : "Preview"}
                   </button>
                   {!pdfLocked ? (
                     <button
@@ -515,6 +532,13 @@ export function PoBahanPanel({ penawaranId, initialList = [] }: Props) {
                     </button>
                   )}
                 </div>
+                {pdfById[po.id]?.url ? (
+                  <iframe
+                    title={`Preview PO Bahan ${po.nomor}`}
+                    src={pdfById[po.id]!.url}
+                    className="mt-3 h-[420px] w-full rounded-xl border border-slate-300 bg-white"
+                  />
+                ) : null}
               </div>
             </li>
           );

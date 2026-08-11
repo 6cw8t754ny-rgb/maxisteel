@@ -3,25 +3,30 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { useEditAuth } from "@/components/edit-auth/edit-auth-provider";
-import type {
-  InvoicePenawaran,
-  PembayaranPenawaran,
-} from "@/lib/database.types";
+import type { InvoicePenawaran } from "@/lib/database.types";
 import { formatDate } from "@/lib/format";
 import {
   buildInvoicePdf,
   pdfBytesToBlobUrl,
   type InvoicePdfItem,
 } from "@/lib/invoice-pdf";
-import { downloadPdfForPrint } from "@/lib/open-printer-dialog";
-import { sumPembayaran } from "@/lib/penawaran";
+import { downloadPdfForPrint, openPrinterDialog } from "@/lib/open-printer-dialog";
+import { riwayatInvoiceSampai } from "@/lib/penawaran";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 type Props = {
   penawaranId: string;
   penawaranNomor: string;
   invoice: InvoicePenawaran | null;
+  /** Semua invoice penawaran — untuk riwayat DP/cicilan di PDF. */
+  invoices?: InvoicePenawaran[];
   penawaranNama: string;
+  /** Nilai total kontrak/penawaran (setelah diskon) — dipakai sebagai "Jumlah" di PDF. */
+  nilaiTotal: number;
+  /** Jumlah harga sebelum diskon. */
+  jumlahHarga?: number;
+  /** Diskon penawaran. */
+  diskon?: number;
   kontraktorNama: string;
   alamatProyek: string;
   onInvoiceChange: (row: InvoicePenawaran | null) => void;
@@ -53,16 +58,19 @@ export function InvoicePrintPanel({
   penawaranId,
   penawaranNomor,
   invoice,
+  invoices = [],
   penawaranNama,
+  nilaiTotal,
+  jumlahHarga = 0,
+  diskon = 0,
   kontraktorNama,
   alamatProyek,
   onInvoiceChange,
 }: Props) {
   const supabase = useMemo(() => createSupabaseBrowserClient(), []);
-  const { runProtected } = useEditAuth();
+  const { runProtected, canDelete, auditUpdate } = useEditAuth();
   const [kopUrl, setKopUrl] = useState("");
   const [lineItems, setLineItems] = useState<InvoicePdfItem[]>([]);
-  const [pembayaran, setPembayaran] = useState<PembayaranPenawaran[]>([]);
   const [sjNomor, setSjNomor] = useState<string>("");
   const [pdf, setPdf] = useState<GeneratedPdf | null>(null);
   const [busy, setBusy] = useState(false);
@@ -73,21 +81,14 @@ export function InvoicePrintPanel({
 
   useEffect(() => {
     void (async () => {
-      const [kopRes, bayarRes] = await Promise.all([
-        supabase
-          .from("pengaturan_dokumen")
-          .select("kop_invoice_url")
-          .eq("id", 1)
-          .maybeSingle(),
-        supabase
-          .from("pembayaran_penawaran")
-          .select("*")
-          .eq("penawaran_id", penawaranId),
-      ]);
-      setKopUrl(kopRes.data?.kop_invoice_url ?? "");
-      setPembayaran(bayarRes.data ?? []);
+      const { data } = await supabase
+        .from("pengaturan_dokumen")
+        .select("kop_invoice_url")
+        .eq("id", 1)
+        .maybeSingle();
+      setKopUrl(data?.kop_invoice_url ?? "");
     })();
-  }, [supabase, penawaranId]);
+  }, [supabase]);
 
   useEffect(() => {
     if (!invoice) {
@@ -141,14 +142,14 @@ export function InvoicePrintPanel({
       setSjNomor("");
       const { data: pk } = await supabase
         .from("pekerjaan")
-        .select("nama, harga_jual")
+        .select("nama, ukuran, qty, harga_jual")
         .eq("penawaran_id", penawaranId)
         .order("created_at", { ascending: true });
       setLineItems(
         (pk ?? []).map((p) => ({
           keterangan: p.nama,
-          ukuran: "",
-          jumlah: 1,
+          ukuran: p.ukuran || "",
+          jumlah: Number(p.qty) || 1,
           harga: Number(p.harga_jual) || 0,
         })),
       );
@@ -170,7 +171,20 @@ export function InvoicePrintPanel({
     setError(null);
     try {
       const kopBytes = await fetchKopBytes(kopUrl);
-      const dp = sumPembayaran(pembayaran, "dp");
+      // Jumlah = total penawaran; baris ke-2 = nilai invoice ini (yang ditagih).
+      const jumlah =
+        Number(nilaiTotal) ||
+        lineItems.reduce(
+          (acc, row) =>
+            acc + (Number(row.jumlah) || 0) * (Number(row.harga) || 0),
+          0,
+        );
+      const peers = invoices.length > 0 ? invoices : [invoice];
+      const riwayatBayar = riwayatInvoiceSampai(peers, invoice).map((r) => ({
+        tanggal: r.tanggal,
+        jenis: (r.jenis || "utama") as "utama" | "cicilan" | "pelunasan",
+        nilai: r.nilai,
+      }));
       const fromSj = invoice.sumber === "surat_jalan";
       // Hanya nama/alamat proyek — jangan gabung teks Penawaran di baris yang sama
       const proyekOnly = (alamatProyek || penawaranNama || "")
@@ -186,8 +200,10 @@ export function InvoicePrintPanel({
         proyek: proyekOnly,
         penawaranLabel: fromSj ? "Surat Jalan" : "Penawaran",
         penawaran: fromSj ? sjNomor || "-" : penawaranNomor || "-",
-        nilai: Number(invoice.nilai),
-        downpayment: dp,
+        nilai: jumlah,
+        jumlahHarga,
+        diskon,
+        riwayatBayar,
         keterangan: invoice.keterangan,
         items: lineItems,
       });
@@ -211,9 +227,12 @@ export function InvoicePrintPanel({
     alamatProyek,
     penawaranNama,
     penawaranNomor,
+    nilaiTotal,
+    jumlahHarga,
+    diskon,
+    invoices,
     sjNomor,
     lineItems,
-    pembayaran,
   ]);
 
   async function ensurePdf() {
@@ -224,7 +243,7 @@ export function InvoicePrintPanel({
   async function handleBuatPdfSekali() {
     if (!invoice || pdfLocked) return;
     const ok = window.confirm(
-      `Buat file PDF sekali dengan nama ${invoicePdfFilename(invoice.nomor)}?\n\nSetelah ini tombol Buat PDF terkunci.`,
+      `Buat file PDF sekali dengan nama ${invoicePdfFilename(invoice.nomor)}?\n\nSetelah ini tombol Buat PDF terkunci. Preview tetap bisa dibuka.`,
     );
     if (!ok) return;
 
@@ -246,24 +265,22 @@ export function InvoicePrintPanel({
     else if (data) onInvoiceChange(data);
   }
 
-  async function handlePreviewUnduh() {
-    const doc = await ensurePdf();
-    if (!doc) return;
-    await downloadPdfForPrint(doc.bytes, invoicePdfFilename(invoice!.nomor));
-  }
-
   async function handleCetakA4Sekali() {
     if (!invoice || printLocked) return;
-    const filename = invoicePdfFilename(invoice.nomor);
     const ok = window.confirm(
-      `Unduh ${filename} untuk dicetak A4?\n\nSetelah unduh: buka file PDF → Ctrl+P → pilih printer A4, skala 100%.\nJangan tutup tab MaxiSteel.\nSetelah ini tombol Print terkunci.`,
+      "Cetak invoice A4 sekali ke printer?\n\nPDF dibuka di tab baru — pilih printer A4, skala 100%.\nJangan tutup tab MaxiSteel.\nSetelah ini tombol Print terkunci.",
     );
     if (!ok) return;
 
     const doc = await ensurePdf();
     if (!doc) return;
 
-    await downloadPdfForPrint(doc.bytes, filename);
+    try {
+      await openPrinterDialog(doc.url);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Gagal membuka dialog print");
+      return;
+    }
 
     const { data, error: err } = await supabase
       .from("invoice_penawaran")
@@ -279,10 +296,10 @@ export function InvoicePrintPanel({
   }
 
   async function unlockPdf() {
-    if (!invoice) return;
+    if (!invoice || !canDelete) return;
     const { data, error: err } = await supabase
       .from("invoice_penawaran")
-      .update({ pdf_dibuat_at: null })
+      .update({ pdf_dibuat_at: null, ...auditUpdate() })
       .eq("id", invoice.id)
       .select("*")
       .maybeSingle();
@@ -291,10 +308,10 @@ export function InvoicePrintPanel({
   }
 
   async function unlockPrint() {
-    if (!invoice) return;
+    if (!invoice || !canDelete) return;
     const { data, error: err } = await supabase
       .from("invoice_penawaran")
-      .update({ dicetak_at: null })
+      .update({ dicetak_at: null, ...auditUpdate() })
       .eq("id", invoice.id)
       .select("*")
       .maybeSingle();
@@ -348,10 +365,10 @@ export function InvoicePrintPanel({
         <button
           type="button"
           disabled={busy}
-          onClick={() => void handlePreviewUnduh()}
+          onClick={() => void generate()}
           className="rounded-xl border border-slate-900 bg-slate-200 px-4 py-2 text-sm text-black disabled:opacity-60"
         >
-          {busy ? "Menyiapkan…" : "Preview (unduh)"}
+          {busy ? "Menyiapkan…" : "Preview"}
         </button>
 
         {!pdfLocked ? (
@@ -363,14 +380,18 @@ export function InvoicePrintPanel({
           >
             file.PDF
           </button>
-        ) : (
+        ) : canDelete ? (
           <button
             type="button"
             onClick={() => runProtected(() => void unlockPdf())}
             className="rounded-xl border border-amber-700 bg-amber-100 px-4 py-2 text-sm text-black"
           >
-            Buka kunci PDF (pemilik)
+            Buka kunci PDF
           </button>
+        ) : (
+          <span className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-2 text-sm text-slate-600">
+            PDF terkunci
+          </span>
         )}
 
         {!printLocked ? (
@@ -382,22 +403,34 @@ export function InvoicePrintPanel({
           >
             Print
           </button>
-        ) : (
+        ) : canDelete ? (
           <button
             type="button"
             onClick={() => runProtected(() => void unlockPrint())}
             className="rounded-xl border border-amber-700 bg-amber-100 px-4 py-2 text-sm text-black"
           >
-            Buka kunci cetak (pemilik)
+            Buka kunci cetak
           </button>
+        ) : (
+          <span className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-2 text-sm text-slate-600">
+            Cetak terkunci
+          </span>
         )}
       </div>
 
       <p className="mt-2 text-xs text-slate-600">
-        PDF tidak ditampilkan di halaman (itu yang membuat Chrome keluar dari
-        MaxiSteel). Tombol di atas mengunduh file — buka unduhan, lalu Ctrl+P ke
-        printer A4.
+        Cetak: pilih printer Brother HL-T4000DW atau HP Deskjet 2130 · kertas A4
+        · skala 100% / Actual size. Print membuka tab baru (MaxiSteel tetap
+        terbuka).
       </p>
+
+      {pdf?.url ? (
+        <iframe
+          title={`Preview invoice ${invoice.nomor}`}
+          src={pdf.url}
+          className="mt-4 h-[70vh] w-full rounded-xl border border-slate-300 bg-white"
+        />
+      ) : null}
     </div>
   );
 }

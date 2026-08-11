@@ -8,6 +8,7 @@ import { MoneyInput } from "@/components/ui/money-input";
 import type { PembayaranPenawaran, Penawaran } from "@/lib/database.types";
 import { formatCurrency, formatDate, parseNumberId, todayLocalISO } from "@/lib/format";
 import {
+  hitungTotalPenawaran,
   persentaseGabunganKeuanganPekerjaan,
   rataRataProgressPekerjaan,
   ringkasanKeuanganPenawaran,
@@ -39,7 +40,8 @@ const emptyForm = {
   nomor: "",
   nama: "",
   tanggal: todayLocalISO(),
-  nilai_total: "",
+  jumlah_harga: "",
+  diskon: "0",
 };
 
 const emptyProgress: ProgressSnapshot = {
@@ -232,7 +234,8 @@ export function PenawaranListManager({
             nomor: form.nomor.trim() || `PNW-${Date.now().toString().slice(-6)}`,
             nama,
             tanggal: form.tanggal,
-            nilai_total: parseNumberId(form.nilai_total),
+            jumlah_harga: parseNumberId(form.jumlah_harga),
+            diskon: parseNumberId(form.diskon),
           })
           .select("id")
           .single(),
@@ -319,13 +322,29 @@ export function PenawaranListManager({
             required
           />
           <MoneyInput
-            label="Nilai penawaran"
-            value={form.nilai_total}
-            onChange={(v) => setForm({ ...form, nilai_total: v })}
+            label="Jumlah harga"
+            value={form.jumlah_harga}
+            onChange={(v) => setForm({ ...form, jumlah_harga: v })}
           />
-          <p className="text-xs text-slate-600 sm:col-span-2">
-            Nilai kontrak diisi manual. Bisa diubah lagi di detail penawaran.
-          </p>
+          <MoneyInput
+            label="Diskon"
+            value={form.diskon}
+            onChange={(v) => setForm({ ...form, diskon: v })}
+          />
+          <div className="rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 sm:col-span-2">
+            <p className="text-xs font-medium text-slate-600">Total</p>
+            <p className="mt-0.5 text-sm font-semibold tabular-nums text-black">
+              {formatCurrency(
+                hitungTotalPenawaran(
+                  parseNumberId(form.jumlah_harga),
+                  parseNumberId(form.diskon),
+                ),
+              )}
+            </p>
+            <p className="mt-1 text-xs text-slate-600">
+              Total = Jumlah harga − Diskon. Dipakai untuk DP, cicilan, pelunasan.
+            </p>
+          </div>
           <label className="block text-sm font-medium text-black">
             File PDF penawaran
             <input
@@ -381,8 +400,18 @@ export function PenawaranListManager({
                   ) : null}
                 </div>
                 <div className="text-right text-sm text-black">
-                  <p>{formatCurrency(Number(item.nilai_total))}</p>
-                  <p className="mt-2 text-xs font-medium">{progress.itemCount} item pekerjaan</p>
+                  <p className="text-xs text-slate-500">Total</p>
+                  <p className="font-semibold tabular-nums">
+                    {formatCurrency(Number(item.nilai_total))}
+                  </p>
+                  {Number(item.diskon) > 0 ? (
+                    <p className="mt-1 text-xs text-slate-500">
+                      Diskon {formatCurrency(Number(item.diskon))}
+                    </p>
+                  ) : null}
+                  <p className="mt-2 text-xs font-medium">
+                    {progress.itemCount} item pekerjaan
+                  </p>
                 </div>
               </div>
 

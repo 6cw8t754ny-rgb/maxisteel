@@ -29,6 +29,10 @@ export type JadwalJobInput = {
   /** Tim dipilih manual user (bukan auto FIFO). */
   timLasId: string | null;
   timFinishingId: string | null;
+  /** Soft pin: fase Las tidak mulai sebelum tanggal ini (YYYY-MM-DD). */
+  mulaiLasTetap: string | null;
+  /** Soft pin: fase Finishing/Jasa tidak mulai sebelum tanggal ini. */
+  mulaiFinishingTetap: string | null;
   /** finishing lengkap → tidak masuk jadwal lagi */
   finishingStatus: StatusTahap | null;
   gambarStatus: StatusTahap | null;
@@ -224,7 +228,11 @@ export function scheduleJobs(
     let siapFinishing = todayISO;
 
     if (timLasId && days.hariLas > 0) {
-      const start = maxDate(freeLas.get(timLasId) ?? todayISO, todayISO);
+      const pin = job.mulaiLasTetap || todayISO;
+      const start = maxDate(
+        maxDate(freeLas.get(timLasId) ?? todayISO, todayISO),
+        pin,
+      );
       mulaiLas = start;
       selesaiLas = addDaysInclusive(start, days.hariLas);
       freeLas.set(timLasId, nextDay(selesaiLas));
@@ -240,9 +248,10 @@ export function scheduleJobs(
       days.finishing > 0 &&
       (isJasa || mulaiLas != null || days.hariLas === 0)
     ) {
+      const pin = job.mulaiFinishingTetap || siapFinishing;
       const start = maxDate(
-        freeFin.get(timFinishingId) ?? siapFinishing,
-        siapFinishing,
+        maxDate(freeFin.get(timFinishingId) ?? siapFinishing, siapFinishing),
+        pin,
       );
       mulaiFinishing = start;
       selesaiFinishing = addDaysInclusive(start, days.finishing);

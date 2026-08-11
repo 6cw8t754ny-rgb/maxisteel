@@ -4,12 +4,14 @@ import { formatNumberId } from "@/lib/format";
 
 /**
  * Layout meniru Excel "Surat Jalan.xlsx" — untuk Epson LX310 + kertas NCR.
- * Font Helvetica (mirip Calibri/Arial di Excel), tanpa tracking ekstra.
+ * Kertas continuous NCR 9.5" (lebar pin) × 11" (tinggi form).
+ * MediaBox harus 9.5" lebar — jangan landscape 11" (lebih lebar dari kertas → cetak acak).
  */
 
-const PAGE_W = 595.28;
-const PAGE_H = 480;
-const MARGIN_X = 40;
+/** NCR 9.5"×11" sesuai arah kertas di LX310 (pin kiri–kanan). */
+const PAGE_W = 9.5 * 72; // 684
+const PAGE_H = 11 * 72; // 792
+const MARGIN_X = 36;
 const BLACK = rgb(0, 0, 0);
 const GRID = rgb(0, 0, 0);
 
