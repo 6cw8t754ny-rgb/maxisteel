@@ -33,26 +33,70 @@ type KolomEntry = {
   onRemove: () => void;
 };
 
-const emptyBahan = {
-  nama_barang: "",
-  qty: "1",
-  satuan: "pcs",
-  harga_rencana: "",
-  harga_beli: "",
-  status: "rencana" as StatusBiayaBahan,
-  tanggal_beli: "",
-  keterangan: "",
-};
+/** Harga/jumlah dari Excel ID → digit mentah */
+function parseHargaExcel(raw: string): string {
+  const digits = String(raw || "").replace(/[^\d]/g, "");
+  return digits.replace(/^0+(?=\d)/, "");
+}
 
-const emptyTukang = {
-  uraian: "",
-  jumlah: "",
-  status: "rencana" as StatusBiayaBahan,
-  keterangan: "",
-};
+/**
+ * Parse satu kolom Excel (satu nilai per baris).
+ * Kalau baris berisi tab, ambil sel pertama saja.
+ */
+function parseExcelColumnPaste(text: string): string[] {
+  const lines = String(text || "")
+    .replace(/^\uFEFF/, "")
+    .replace(/\r\n/g, "\n")
+    .replace(/\r/g, "\n")
+    .split("\n")
+    .map((l) => l.trimEnd())
+    .filter((l) => l.trim().length > 0);
+  if (lines.length === 0) return [];
+
+  const values = lines.map((line) => {
+    const cell = line.includes("\t")
+      ? (line.split("\t")[0] ?? "")
+      : line.includes(";")
+        ? (line.split(";")[0] ?? "")
+        : line;
+    return cell.trim().replace(/^"|"$/g, "");
+  });
+
+  if (
+    values.length > 1 &&
+    /^(nama|barang|item|qty|jumlah|satuan|harga|unit|uraian|keterangan)$/i.test(
+      values[0],
+    )
+  ) {
+    return values.slice(1);
+  }
+  return values;
+}
 
 function statusOfOngkos(row: OngkosTukangPekerjaan): StatusBiayaBahan {
   return row.status === "dibeli" ? "dibeli" : "rencana";
+}
+
+type ColPasteBoxProps = {
+  label: string;
+  value: string;
+  placeholder: string;
+  onChange: (v: string) => void;
+};
+
+function ColPasteBox({ label, value, placeholder, onChange }: ColPasteBoxProps) {
+  return (
+    <div className="rounded-lg border border-slate-200 bg-white p-2">
+      <p className="text-[11px] font-medium text-black">{label}</p>
+      <textarea
+        className="mt-1 w-full rounded border border-slate-200 px-1.5 py-1 font-mono text-[11px] leading-4 text-black"
+        rows={6}
+        placeholder={placeholder}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      />
+    </div>
+  );
 }
 
 export function ModalPekerjaanPanel({
@@ -65,11 +109,42 @@ export function ModalPekerjaanPanel({
   const supabase = useMemo(() => createSupabaseBrowserClient(), []);
   const runProtected = useProtectedAction();
   const { auditInsert, auditUpdate, canEdit, canDelete } = useEditAuth();
-  const [bahanForm, setBahanForm] = useState(emptyBahan);
-  const [tukangForm, setTukangForm] = useState(emptyTukang);
-  const [editingBahanId, setEditingBahanId] = useState<string | null>(null);
-  const [editingTukangId, setEditingTukangId] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
+
+  // —— Edit item yang sudah tersimpan ——
+  const [editingBahanId, setEditingBahanId] = useState<string | null>(null);
+  const [editBahan, setEditBahan] = useState({
+    nama_barang: "",
+    qty: "1",
+    satuan: "pcs",
+    harga_rencana: "",
+    harga_beli: "",
+    status: "rencana" as StatusBiayaBahan,
+    tanggal_beli: "",
+    keterangan: "",
+  });
+  const [editingTukangId, setEditingTukangId] = useState<string | null>(null);
+  const [editTukang, setEditTukang] = useState({
+    uraian: "",
+    jumlah: "",
+    status: "rencana" as StatusBiayaBahan,
+    keterangan: "",
+  });
+
+  // —— Tambah bahan (per kolom) ——
+  const [bahanStatus, setBahanStatus] = useState<StatusBiayaBahan>("rencana");
+  const [bahanTanggalBeli, setBahanTanggalBeli] = useState(todayLocalISO());
+  const [bahanBusy, setBahanBusy] = useState(false);
+  const [colBahanNama, setColBahanNama] = useState("");
+  const [colBahanQty, setColBahanQty] = useState("");
+  const [colBahanSatuan, setColBahanSatuan] = useState("");
+  const [colBahanHarga, setColBahanHarga] = useState("");
+
+  // —— Tambah ongkos (per kolom) ——
+  const [ongkosStatus, setOngkosStatus] = useState<StatusBiayaBahan>("rencana");
+  const [ongkosBusy, setOngkosBusy] = useState(false);
+  const [colOngkosUraian, setColOngkosUraian] = useState("");
+  const [colOngkosJumlah, setColOngkosJumlah] = useState("");
 
   const ringkasan = useMemo(() => hitungModalItem(bahan, ongkos), [bahan, ongkos]);
 
@@ -91,26 +166,20 @@ export function ModalPekerjaanPanel({
   );
 
   const totalRab =
-    bahanRab.reduce((acc, row) => acc + Number(row.qty) * Number(row.harga_rencana), 0) +
-    ongkosRab.reduce((acc, row) => acc + Number(row.jumlah), 0);
+    bahanRab.reduce(
+      (acc, row) => acc + Number(row.qty) * Number(row.harga_rencana),
+      0,
+    ) + ongkosRab.reduce((acc, row) => acc + Number(row.jumlah), 0);
   const totalAktual =
-    bahanAktual.reduce((acc, row) => acc + Number(row.qty) * Number(row.harga_beli), 0) +
-    ongkosAktual.reduce((acc, row) => acc + Number(row.jumlah), 0);
-
-  function resetBahanForm() {
-    setBahanForm(emptyBahan);
-    setEditingBahanId(null);
-  }
-
-  function resetTukangForm() {
-    setTukangForm(emptyTukang);
-    setEditingTukangId(null);
-  }
+    bahanAktual.reduce(
+      (acc, row) => acc + Number(row.qty) * Number(row.harga_beli),
+      0,
+    ) + ongkosAktual.reduce((acc, row) => acc + Number(row.jumlah), 0);
 
   function startEditBahan(row: BiayaBahanPekerjaan) {
     setEditingTukangId(null);
     setEditingBahanId(row.id);
-    setBahanForm({
+    setEditBahan({
       nama_barang: row.nama_barang,
       qty: String(row.qty ?? 0),
       satuan: row.satuan || "pcs",
@@ -126,7 +195,7 @@ export function ModalPekerjaanPanel({
   function startEditTukang(row: OngkosTukangPekerjaan) {
     setEditingBahanId(null);
     setEditingTukangId(row.id);
-    setTukangForm({
+    setEditTukang({
       uraian: row.uraian,
       jumlah: String(row.jumlah ?? 0),
       status: statusOfOngkos(row),
@@ -135,133 +204,206 @@ export function ModalPekerjaanPanel({
     setOpen(true);
   }
 
-  function setStatusBahan(status: StatusBiayaBahan) {
-    setBahanForm((prev) => {
-      if (status === "dibeli") {
-        const hargaBeli =
-          prev.harga_beli && Number(prev.harga_beli) > 0
-            ? prev.harga_beli
-            : prev.harga_rencana;
-        return {
-          ...prev,
-          status,
-          harga_beli: hargaBeli,
-          tanggal_beli: prev.tanggal_beli || todayLocalISO(),
-        };
-      }
-      return { ...prev, status };
-    });
-  }
-
-  async function saveBahan(e: React.FormEvent) {
+  async function saveEditBahan(e: React.FormEvent) {
     e.preventDefault();
-    const nama = bahanForm.nama_barang.trim();
+    if (!editingBahanId) return;
+    const current = bahan.find((b) => b.id === editingBahanId);
+    if (current && !canEdit(current)) {
+      onError?.("Tidak bisa diubah (bukan milik Anda hari ini / tidak berwenang).");
+      return;
+    }
+    const nama = editBahan.nama_barang.trim();
     if (!nama) return;
 
     const hargaBeli =
-      bahanForm.status === "dibeli" ? Number(bahanForm.harga_beli) || 0 : 0;
-    let hargaRencana = Number(bahanForm.harga_rencana) || 0;
-    if (bahanForm.status === "dibeli" && hargaRencana <= 0 && hargaBeli > 0) {
+      editBahan.status === "dibeli" ? Number(editBahan.harga_beli) || 0 : 0;
+    let hargaRencana = Number(editBahan.harga_rencana) || 0;
+    if (editBahan.status === "dibeli" && hargaRencana <= 0 && hargaBeli > 0) {
       hargaRencana = hargaBeli;
     }
-
-    const satuanRaw = bahanForm.satuan.trim() || "pcs";
+    const satuanRaw = editBahan.satuan.trim() || "pcs";
     const satuan = /^\d+[.,]?\d*$/.test(satuanRaw) ? "pcs" : satuanRaw;
 
-    const fields = {
-      nama_barang: nama,
-      qty: Number(bahanForm.qty) || 0,
-      satuan,
-      harga_rencana: hargaRencana,
-      harga_beli: hargaBeli,
-      status: bahanForm.status,
-      tanggal_beli:
-        bahanForm.status === "dibeli" && bahanForm.tanggal_beli
-          ? bahanForm.tanggal_beli
-          : null,
-      keterangan: bahanForm.keterangan.trim(),
-    };
-
-    const run = async () => {
-      if (editingBahanId) {
-        const current = bahan.find((b) => b.id === editingBahanId);
-        if (current && !canEdit(current)) {
-          onError?.(
-            "Tidak bisa diubah (bukan milik Anda hari ini / tidak berwenang).",
-          );
-          return;
-        }
-        const { error: err } = await supabase
-          .from("biaya_bahan_pekerjaan")
-          .update({ ...fields, ...auditUpdate() })
-          .eq("id", editingBahanId);
-        if (err) {
-          onError?.(err.message);
-          return;
-        }
-      } else {
-        const payload: import("@/lib/database.types").Database["public"]["Tables"]["biaya_bahan_pekerjaan"]["Insert"] =
-          { ...fields, pekerjaan_id: pekerjaanId, ...auditInsert() };
-        const { error: err } = await supabase.from("biaya_bahan_pekerjaan").insert(payload);
-        if (err) {
-          onError?.(err.message);
-          return;
-        }
+    runProtected(async () => {
+      const { error: err } = await supabase
+        .from("biaya_bahan_pekerjaan")
+        .update({
+          nama_barang: nama,
+          qty: Number(editBahan.qty) || 0,
+          satuan,
+          harga_rencana: hargaRencana,
+          harga_beli: hargaBeli,
+          status: editBahan.status,
+          tanggal_beli:
+            editBahan.status === "dibeli" && editBahan.tanggal_beli
+              ? editBahan.tanggal_beli
+              : null,
+          keterangan: editBahan.keterangan.trim(),
+          ...auditUpdate(),
+        })
+        .eq("id", editingBahanId);
+      if (err) {
+        onError?.(err.message);
+        return;
       }
       onError?.(null);
-      resetBahanForm();
+      setEditingBahanId(null);
       onChange();
-    };
-
-    if (editingBahanId) runProtected(run);
-    else void run();
+    });
   }
 
-  async function saveTukang(e: React.FormEvent) {
+  async function saveEditTukang(e: React.FormEvent) {
     e.preventDefault();
-    const uraian = tukangForm.uraian.trim();
+    if (!editingTukangId) return;
+    const current = ongkos.find((o) => o.id === editingTukangId);
+    if (current && !canEdit(current)) {
+      onError?.("Tidak bisa diubah (bukan milik Anda hari ini / tidak berwenang).");
+      return;
+    }
+    const uraian = editTukang.uraian.trim();
     if (!uraian) return;
 
-    const fields = {
-      uraian,
-      jumlah: Number(tukangForm.jumlah) || 0,
-      status: tukangForm.status,
-      keterangan: tukangForm.keterangan.trim(),
-    };
-
-    const run = async () => {
-      if (editingTukangId) {
-        const current = ongkos.find((o) => o.id === editingTukangId);
-        if (current && !canEdit(current)) {
-          onError?.(
-            "Tidak bisa diubah (bukan milik Anda hari ini / tidak berwenang).",
-          );
-          return;
-        }
-        const { error: err } = await supabase
-          .from("ongkos_tukang_pekerjaan")
-          .update({ ...fields, ...auditUpdate() })
-          .eq("id", editingTukangId);
-        if (err) {
-          onError?.(err.message);
-          return;
-        }
-      } else {
-        const payload: import("@/lib/database.types").Database["public"]["Tables"]["ongkos_tukang_pekerjaan"]["Insert"] =
-          { ...fields, pekerjaan_id: pekerjaanId, ...auditInsert() };
-        const { error: err } = await supabase.from("ongkos_tukang_pekerjaan").insert(payload);
-        if (err) {
-          onError?.(err.message);
-          return;
-        }
+    runProtected(async () => {
+      const { error: err } = await supabase
+        .from("ongkos_tukang_pekerjaan")
+        .update({
+          uraian,
+          jumlah: Number(editTukang.jumlah) || 0,
+          status: editTukang.status,
+          keterangan: editTukang.keterangan.trim(),
+          ...auditUpdate(),
+        })
+        .eq("id", editingTukangId);
+      if (err) {
+        onError?.(err.message);
+        return;
       }
       onError?.(null);
-      resetTukangForm();
+      setEditingTukangId(null);
       onChange();
-    };
+    });
+  }
 
-    if (editingTukangId) runProtected(run);
-    else void run();
+  async function saveBahanMulti(e: React.FormEvent) {
+    e.preventDefault();
+    const names = parseExcelColumnPaste(colBahanNama);
+    const qtys = parseExcelColumnPaste(colBahanQty);
+    const satuans = parseExcelColumnPaste(colBahanSatuan);
+    const hargas = parseExcelColumnPaste(colBahanHarga);
+    const n = Math.max(names.length, qtys.length, satuans.length, hargas.length);
+
+    const siap: {
+      nama_barang: string;
+      qty: number;
+      satuan: string;
+      harga: number;
+    }[] = [];
+    for (let i = 0; i < n; i++) {
+      const nama = (names[i] || "").trim();
+      if (!nama) continue;
+      const satuanRaw = (satuans[i] || "pcs").trim() || "pcs";
+      const satuan = /^\d+[.,]?\d*$/.test(satuanRaw) ? "pcs" : satuanRaw;
+      siap.push({
+        nama_barang: nama,
+        qty: Number((qtys[i] || "1").replace(",", ".")) || 0,
+        satuan,
+        harga: Number(parseHargaExcel(hargas[i] || "")) || 0,
+      });
+    }
+
+    if (siap.length === 0) {
+      onError?.("Tempel minimal kolom Nama barang, lalu simpan.");
+      return;
+    }
+
+    setBahanBusy(true);
+    onError?.(null);
+    try {
+      const tanggal =
+        bahanStatus === "dibeli" ? bahanTanggalBeli || todayLocalISO() : null;
+      const payload = siap.map((row) => {
+        const hargaRencana =
+          bahanStatus === "rencana" ? row.harga : row.harga > 0 ? row.harga : 0;
+        const hargaBeli = bahanStatus === "dibeli" ? row.harga : 0;
+        return {
+          pekerjaan_id: pekerjaanId,
+          nama_barang: row.nama_barang,
+          qty: row.qty,
+          satuan: row.satuan,
+          harga_rencana: hargaRencana,
+          harga_beli: hargaBeli,
+          status: bahanStatus,
+          tanggal_beli: tanggal,
+          keterangan: "",
+          ...auditInsert(),
+        };
+      });
+      const { error: err } = await supabase
+        .from("biaya_bahan_pekerjaan")
+        .insert(payload);
+      if (err) {
+        onError?.(err.message);
+        return;
+      }
+      setColBahanNama("");
+      setColBahanQty("");
+      setColBahanSatuan("");
+      setColBahanHarga("");
+      onChange();
+    } catch (err) {
+      onError?.(err instanceof Error ? err.message : "Gagal menyimpan bahan");
+    } finally {
+      setBahanBusy(false);
+    }
+  }
+
+  async function saveOngkosMulti(e: React.FormEvent) {
+    e.preventDefault();
+    const uraians = parseExcelColumnPaste(colOngkosUraian);
+    const jumlahs = parseExcelColumnPaste(colOngkosJumlah);
+    const n = Math.max(uraians.length, jumlahs.length);
+
+    const siap: { uraian: string; jumlah: number }[] = [];
+    for (let i = 0; i < n; i++) {
+      const uraian = (uraians[i] || "").trim();
+      if (!uraian) continue;
+      siap.push({
+        uraian,
+        jumlah: Number(parseHargaExcel(jumlahs[i] || "")) || 0,
+      });
+    }
+
+    if (siap.length === 0) {
+      onError?.("Tempel minimal kolom Uraian, lalu simpan.");
+      return;
+    }
+
+    setOngkosBusy(true);
+    onError?.(null);
+    try {
+      const payload = siap.map((row) => ({
+        pekerjaan_id: pekerjaanId,
+        uraian: row.uraian,
+        jumlah: row.jumlah,
+        status: ongkosStatus,
+        keterangan: "",
+        ...auditInsert(),
+      }));
+      const { error: err } = await supabase
+        .from("ongkos_tukang_pekerjaan")
+        .insert(payload);
+      if (err) {
+        onError?.(err.message);
+        return;
+      }
+      setColOngkosUraian("");
+      setColOngkosJumlah("");
+      onChange();
+    } catch (err) {
+      onError?.(err instanceof Error ? err.message : "Gagal menyimpan ongkos");
+    } finally {
+      setOngkosBusy(false);
+    }
   }
 
   async function removeBahan(id: string) {
@@ -280,7 +422,7 @@ export function ModalPekerjaanPanel({
         return;
       }
       onError?.(null);
-      if (editingBahanId === id) resetBahanForm();
+      if (editingBahanId === id) setEditingBahanId(null);
       onChange();
     });
   }
@@ -301,17 +443,17 @@ export function ModalPekerjaanPanel({
         return;
       }
       onError?.(null);
-      if (editingTukangId === id) resetTukangForm();
+      if (editingTukangId === id) setEditingTukangId(null);
       onChange();
     });
   }
 
   function entriesFor(
-    bahanRows: BiayaBahanPekerjaan[],
-    ongkosRows: OngkosTukangPekerjaan[],
+    bahanRowsList: BiayaBahanPekerjaan[],
+    ongkosRowsList: OngkosTukangPekerjaan[],
     mode: "rab" | "aktual",
   ): KolomEntry[] {
-    const bahanEntries: KolomEntry[] = bahanRows.map((row) => ({
+    const bahanEntries: KolomEntry[] = bahanRowsList.map((row) => ({
       id: row.id,
       kind: "bahan",
       title: row.nama_barang,
@@ -326,7 +468,7 @@ export function ModalPekerjaanPanel({
       onEdit: () => startEditBahan(row),
       onRemove: () => removeBahan(row.id),
     }));
-    const ongkosEntries: KolomEntry[] = ongkosRows.map((row) => ({
+    const ongkosEntries: KolomEntry[] = ongkosRowsList.map((row) => ({
       id: row.id,
       kind: "ongkos",
       title: row.uraian,
@@ -383,17 +525,22 @@ export function ModalPekerjaanPanel({
             </div>
           </div>
 
-          <div className="space-y-3 border-t border-slate-200 pt-4">
-            <h4 className="text-sm font-semibold text-black">Tambah / edit bahan</h4>
-            <form className="grid gap-2 sm:grid-cols-2" onSubmit={saveBahan}>
+          {editingBahanId ? (
+            <form
+              className="grid gap-2 rounded-lg border border-amber-200 bg-amber-50/60 p-3 sm:grid-cols-2"
+              onSubmit={(e) => void saveEditBahan(e)}
+            >
+              <p className="text-sm font-semibold text-black sm:col-span-2">
+                Edit bahan tersimpan
+              </p>
               <label className="block text-xs font-medium text-black sm:col-span-2">
                 Nama barang
                 <input
                   required
                   className="mt-1 w-full rounded-lg border px-2 py-1.5 text-sm"
-                  value={bahanForm.nama_barang}
+                  value={editBahan.nama_barang}
                   onChange={(e) =>
-                    setBahanForm({ ...bahanForm, nama_barang: e.target.value })
+                    setEditBahan({ ...editBahan, nama_barang: e.target.value })
                   }
                 />
               </label>
@@ -405,113 +552,118 @@ export function ModalPekerjaanPanel({
                   min={0}
                   step="any"
                   className="mt-1 w-full rounded-lg border px-2 py-1.5 text-sm tabular-nums"
-                  value={bahanForm.qty}
-                  onChange={(e) => setBahanForm({ ...bahanForm, qty: e.target.value })}
+                  value={editBahan.qty}
+                  onChange={(e) =>
+                    setEditBahan({ ...editBahan, qty: e.target.value })
+                  }
                 />
               </label>
               <label className="block text-xs font-medium text-black">
                 Satuan
                 <input
                   className="mt-1 w-full rounded-lg border px-2 py-1.5 text-sm"
-                  value={bahanForm.satuan}
-                  placeholder="pcs, batang, lembar..."
-                  onChange={(e) => setBahanForm({ ...bahanForm, satuan: e.target.value })}
+                  value={editBahan.satuan}
+                  onChange={(e) =>
+                    setEditBahan({ ...editBahan, satuan: e.target.value })
+                  }
                 />
               </label>
               <label className="block text-xs font-medium text-black sm:col-span-2">
                 Opsi
                 <select
                   className="mt-1 w-full rounded-lg border px-2 py-1.5 text-sm"
-                  value={bahanForm.status}
-                  onChange={(e) => setStatusBahan(e.target.value as StatusBiayaBahan)}
+                  value={editBahan.status}
+                  onChange={(e) =>
+                    setEditBahan({
+                      ...editBahan,
+                      status: e.target.value as StatusBiayaBahan,
+                    })
+                  }
                 >
                   <option value="rencana">RAB</option>
                   <option value="dibeli">Aktual</option>
                 </select>
               </label>
-              {bahanForm.status === "rencana" ? (
+              {editBahan.status === "rencana" ? (
                 <div className="sm:col-span-2">
                   <MoneyInput
                     label="Harga RAB"
-                    value={bahanForm.harga_rencana}
-                    onChange={(v) => setBahanForm({ ...bahanForm, harga_rencana: v })}
+                    value={editBahan.harga_rencana}
+                    onChange={(v) =>
+                      setEditBahan({ ...editBahan, harga_rencana: v })
+                    }
                   />
                 </div>
               ) : (
                 <>
                   <MoneyInput
                     label="Harga aktual"
-                    value={bahanForm.harga_beli}
-                    onChange={(v) => setBahanForm({ ...bahanForm, harga_beli: v })}
+                    value={editBahan.harga_beli}
+                    onChange={(v) =>
+                      setEditBahan({ ...editBahan, harga_beli: v })
+                    }
                   />
                   <label className="block text-xs font-medium text-black">
                     Tanggal beli
                     <input
                       type="date"
                       className="mt-1 w-full rounded-lg border px-2 py-1.5 text-sm"
-                      value={bahanForm.tanggal_beli}
+                      value={editBahan.tanggal_beli}
                       onChange={(e) =>
-                        setBahanForm({ ...bahanForm, tanggal_beli: e.target.value })
+                        setEditBahan({
+                          ...editBahan,
+                          tanggal_beli: e.target.value,
+                        })
                       }
                     />
                   </label>
                 </>
               )}
-              <label className="block text-xs font-medium text-black sm:col-span-2">
-                Keterangan
-                <input
-                  className="mt-1 w-full rounded-lg border px-2 py-1.5 text-sm"
-                  value={bahanForm.keterangan}
-                  onChange={(e) =>
-                    setBahanForm({ ...bahanForm, keterangan: e.target.value })
-                  }
-                />
-              </label>
               <div className="flex flex-wrap gap-2 sm:col-span-2">
                 <button
                   type="submit"
                   className="rounded-lg border border-slate-900 bg-slate-200 px-3 py-1.5 text-xs text-black"
                 >
-                  {editingBahanId
-                    ? "Simpan bahan"
-                    : bahanForm.status === "dibeli"
-                      ? "Tambah bahan ke Aktual"
-                      : "Tambah bahan ke RAB"}
+                  Simpan bahan
                 </button>
-                {editingBahanId ? (
-                  <button
-                    type="button"
-                    onClick={resetBahanForm}
-                    className="rounded-lg border px-3 py-1.5 text-xs"
-                  >
-                    Batal
-                  </button>
-                ) : null}
+                <button
+                  type="button"
+                  onClick={() => setEditingBahanId(null)}
+                  className="rounded-lg border px-3 py-1.5 text-xs"
+                >
+                  Batal
+                </button>
               </div>
             </form>
-          </div>
+          ) : null}
 
-          <div className="space-y-3 border-t border-slate-200 pt-4">
-            <h4 className="text-sm font-semibold text-black">Tambah / edit ongkos tukang</h4>
-            <form className="grid gap-2 sm:grid-cols-2" onSubmit={saveTukang}>
+          {editingTukangId ? (
+            <form
+              className="grid gap-2 rounded-lg border border-amber-200 bg-amber-50/60 p-3 sm:grid-cols-2"
+              onSubmit={(e) => void saveEditTukang(e)}
+            >
+              <p className="text-sm font-semibold text-black sm:col-span-2">
+                Edit ongkos tersimpan
+              </p>
               <label className="block text-xs font-medium text-black sm:col-span-2">
                 Uraian
                 <input
                   required
                   className="mt-1 w-full rounded-lg border px-2 py-1.5 text-sm"
-                  value={tukangForm.uraian}
-                  placeholder="Mis. Las, finishing"
-                  onChange={(e) => setTukangForm({ ...tukangForm, uraian: e.target.value })}
+                  value={editTukang.uraian}
+                  onChange={(e) =>
+                    setEditTukang({ ...editTukang, uraian: e.target.value })
+                  }
                 />
               </label>
               <label className="block text-xs font-medium text-black">
                 Opsi
                 <select
                   className="mt-1 w-full rounded-lg border px-2 py-1.5 text-sm"
-                  value={tukangForm.status}
+                  value={editTukang.status}
                   onChange={(e) =>
-                    setTukangForm({
-                      ...tukangForm,
+                    setEditTukang({
+                      ...editTukang,
                       status: e.target.value as StatusBiayaBahan,
                     })
                   }
@@ -522,39 +674,191 @@ export function ModalPekerjaanPanel({
               </label>
               <MoneyInput
                 label="Jumlah (Rp)"
-                value={tukangForm.jumlah}
-                onChange={(v) => setTukangForm({ ...tukangForm, jumlah: v })}
+                value={editTukang.jumlah}
+                onChange={(v) => setEditTukang({ ...editTukang, jumlah: v })}
               />
-              <label className="block text-xs font-medium text-black sm:col-span-2">
-                Keterangan
-                <input
-                  className="mt-1 w-full rounded-lg border px-2 py-1.5 text-sm"
-                  value={tukangForm.keterangan}
-                  onChange={(e) =>
-                    setTukangForm({ ...tukangForm, keterangan: e.target.value })
-                  }
-                />
-              </label>
               <div className="flex flex-wrap gap-2 sm:col-span-2">
                 <button
                   type="submit"
                   className="rounded-lg border border-slate-900 bg-slate-200 px-3 py-1.5 text-xs text-black"
                 >
-                  {editingTukangId
-                    ? "Simpan ongkos"
-                    : tukangForm.status === "dibeli"
-                      ? "Tambah ongkos ke Aktual"
-                      : "Tambah ongkos ke RAB"}
+                  Simpan ongkos
                 </button>
-                {editingTukangId ? (
-                  <button
-                    type="button"
-                    onClick={resetTukangForm}
-                    className="rounded-lg border px-3 py-1.5 text-xs"
+                <button
+                  type="button"
+                  onClick={() => setEditingTukangId(null)}
+                  className="rounded-lg border px-3 py-1.5 text-xs"
+                >
+                  Batal
+                </button>
+              </div>
+            </form>
+          ) : null}
+
+          {/* —— Tambah bahan per kolom —— */}
+          <div className="space-y-3 border-t border-slate-200 pt-4">
+            <div>
+              <h4 className="text-sm font-semibold text-black">Tambah bahan</h4>
+              <p className="mt-0.5 text-[11px] text-slate-500">
+                Copy satu kolom dari Excel → tempel di kotak yang sesuai → Simpan
+                semua.
+              </p>
+            </div>
+            <form className="space-y-3" onSubmit={(e) => void saveBahanMulti(e)}>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <label className="block text-xs font-medium text-black">
+                  Opsi untuk semua baris
+                  <select
+                    className="mt-1 w-full rounded-lg border px-2 py-1.5 text-sm"
+                    value={bahanStatus}
+                    onChange={(e) =>
+                      setBahanStatus(e.target.value as StatusBiayaBahan)
+                    }
                   >
-                    Batal
-                  </button>
+                    <option value="rencana">RAB</option>
+                    <option value="dibeli">Aktual</option>
+                  </select>
+                </label>
+                {bahanStatus === "dibeli" ? (
+                  <label className="block text-xs font-medium text-black">
+                    Tanggal beli
+                    <input
+                      type="date"
+                      className="mt-1 w-full rounded-lg border px-2 py-1.5 text-sm"
+                      value={bahanTanggalBeli}
+                      onChange={(e) => setBahanTanggalBeli(e.target.value)}
+                    />
+                  </label>
                 ) : null}
+              </div>
+
+              <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-3">
+                <p className="text-xs font-medium text-black">Tempel per kolom</p>
+                <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                  <ColPasteBox
+                    label="Nama barang"
+                    value={colBahanNama}
+                    placeholder={"Besi hollow\nPlat 2mm\nBaut M10"}
+                    onChange={setColBahanNama}
+                  />
+                  <ColPasteBox
+                    label="Qty"
+                    value={colBahanQty}
+                    placeholder={"12\n4\n100"}
+                    onChange={setColBahanQty}
+                  />
+                  <ColPasteBox
+                    label="Satuan"
+                    value={colBahanSatuan}
+                    placeholder={"batang\nlembar\npcs"}
+                    onChange={setColBahanSatuan}
+                  />
+                  <ColPasteBox
+                    label={
+                      bahanStatus === "dibeli" ? "Harga aktual" : "Harga RAB"
+                    }
+                    value={colBahanHarga}
+                    placeholder={"85000\n120000\n500"}
+                    onChange={setColBahanHarga}
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="submit"
+                  disabled={bahanBusy}
+                  className="rounded-lg border border-slate-900 bg-slate-200 px-3 py-1.5 text-xs text-black disabled:opacity-50"
+                >
+                  {bahanBusy
+                    ? "Menyimpan…"
+                    : bahanStatus === "dibeli"
+                      ? "Simpan semua ke Aktual"
+                      : "Simpan semua ke RAB"}
+                </button>
+                <button
+                  type="button"
+                  disabled={bahanBusy}
+                  onClick={() => {
+                    setColBahanNama("");
+                    setColBahanQty("");
+                    setColBahanSatuan("");
+                    setColBahanHarga("");
+                  }}
+                  className="rounded-lg border px-3 py-1.5 text-xs disabled:opacity-50"
+                >
+                  Reset
+                </button>
+              </div>
+            </form>
+          </div>
+
+          {/* —— Tambah ongkos per kolom —— */}
+          <div className="space-y-3 border-t border-slate-200 pt-4">
+            <div>
+              <h4 className="text-sm font-semibold text-black">
+                Tambah ongkos tukang
+              </h4>
+              <p className="mt-0.5 text-[11px] text-slate-500">
+                Tempel per kolom dari Excel (Uraian, Jumlah) → Simpan semua.
+              </p>
+            </div>
+            <form className="space-y-3" onSubmit={(e) => void saveOngkosMulti(e)}>
+              <label className="block text-xs font-medium text-black sm:max-w-xs">
+                Opsi untuk semua baris
+                <select
+                  className="mt-1 w-full rounded-lg border px-2 py-1.5 text-sm"
+                  value={ongkosStatus}
+                  onChange={(e) =>
+                    setOngkosStatus(e.target.value as StatusBiayaBahan)
+                  }
+                >
+                  <option value="rencana">RAB</option>
+                  <option value="dibeli">Aktual</option>
+                </select>
+              </label>
+
+              <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-3">
+                <p className="text-xs font-medium text-black">Tempel per kolom</p>
+                <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                  <ColPasteBox
+                    label="Uraian"
+                    value={colOngkosUraian}
+                    placeholder={"Las\nFinishing\nAssembly"}
+                    onChange={setColOngkosUraian}
+                  />
+                  <ColPasteBox
+                    label="Jumlah (Rp)"
+                    value={colOngkosJumlah}
+                    placeholder={"500000\n750000\n300000"}
+                    onChange={setColOngkosJumlah}
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="submit"
+                  disabled={ongkosBusy}
+                  className="rounded-lg border border-slate-900 bg-slate-200 px-3 py-1.5 text-xs text-black disabled:opacity-50"
+                >
+                  {ongkosBusy
+                    ? "Menyimpan…"
+                    : ongkosStatus === "dibeli"
+                      ? "Simpan semua ke Aktual"
+                      : "Simpan semua ke RAB"}
+                </button>
+                <button
+                  type="button"
+                  disabled={ongkosBusy}
+                  onClick={() => {
+                    setColOngkosUraian("");
+                    setColOngkosJumlah("");
+                  }}
+                  className="rounded-lg border px-3 py-1.5 text-xs disabled:opacity-50"
+                >
+                  Reset
+                </button>
               </div>
             </form>
           </div>
@@ -579,7 +883,9 @@ function ModalKolom({
 }) {
   return (
     <div className="flex flex-col rounded-lg border border-slate-200 bg-white p-2.5">
-      <p className="text-xs font-semibold uppercase tracking-wide text-black">{title}</p>
+      <p className="text-xs font-semibold uppercase tracking-wide text-black">
+        {title}
+      </p>
       {entries.length === 0 ? (
         <p className="mt-2 flex-1 text-xs text-slate-500">{emptyText}</p>
       ) : (
