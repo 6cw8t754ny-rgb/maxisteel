@@ -157,6 +157,16 @@ export function canEditAny(role: AppUserRole): boolean {
   return role === "pimpinan" || role === "supervisor";
 }
 
+/**
+ * Edit/hapus invoice yang sudah diinput (tanggal, nilai, dll).
+ * Pimpinan + Asisten (supervisor/admin). Drafter tidak.
+ */
+export function canManageInvoice(role: AppUserRole): boolean {
+  return (
+    role === "pimpinan" || role === "supervisor" || role === "admin"
+  );
+}
+
 export function localDateISO(d = new Date()): string {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, "0");
@@ -176,7 +186,7 @@ export function canEditRecord(
 
 export function labelRole(role: AppUserRole): string {
   if (role === "pimpinan") return "Pimpinan";
-  if (role === "supervisor") return "Supervisor";
+  if (role === "supervisor") return "Asisten";
   if (role === "admin") return "Admin";
   return "Drafter";
 }

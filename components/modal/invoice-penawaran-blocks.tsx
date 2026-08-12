@@ -54,7 +54,7 @@ export function InvoicePenawaranBlocks({
 }: Props) {
   const supabase = useMemo(() => createSupabaseBrowserClient(), []);
   const runProtected = useProtectedAction();
-  const { canDelete, auditUpdate } = useEditAuth();
+  const { canManageInvoice, auditUpdate } = useEditAuth();
   const [busy, setBusy] = useState(false);
   const [jenis, setJenis] = useState<JenisInvoicePenawaran>("utama");
   const [nilai, setNilai] = useState(String(nilaiDpDefault(nilaiTotal)));
@@ -101,8 +101,8 @@ export function InvoicePenawaranBlocks({
   }, [jenis, dpDefault, pelunasanDefault, sisaBelumDitagih]);
 
   function mulaiEdit(row: InvoicePenawaran) {
-    if (!canDelete) {
-      onError("Hanya Pimpinan/Supervisor yang boleh mengedit invoice.");
+    if (!canManageInvoice) {
+      onError("Hanya Pimpinan/Asisten yang boleh mengedit invoice.");
       return;
     }
     setEditingId(row.id);
@@ -113,8 +113,8 @@ export function InvoicePenawaranBlocks({
   }
 
   async function simpanEdit() {
-    if (!canDelete || !editingId) {
-      onError("Hanya Pimpinan/Supervisor yang boleh mengedit invoice.");
+    if (!canManageInvoice || !editingId) {
+      onError("Hanya Pimpinan/Asisten yang boleh mengedit invoice.");
       return;
     }
     const nilaiSimpan = parseNumberId(editNilai);
@@ -155,8 +155,8 @@ export function InvoicePenawaranBlocks({
   }
 
   async function hapusInvoice(row: InvoicePenawaran) {
-    if (!canDelete) {
-      onError("Hanya Pimpinan/Supervisor yang boleh menghapus invoice.");
+    if (!canManageInvoice) {
+      onError("Hanya Pimpinan/Asisten yang boleh menghapus invoice.");
       return;
     }
     const urutan = nomorUrutCicilanInvoice(invoices, row.id);
@@ -257,8 +257,8 @@ export function InvoicePenawaranBlocks({
         <p className="mt-1 text-sm text-slate-600">
           Urutan: Pembayaran DP → Cicilan 1, 2, … → Pelunasan. Tanggal = tanggal
           masuk/tagihan.
-          {canDelete
-            ? " Pimpinan/Supervisor bisa mengedit atau menghapus invoice yang sudah terbit."
+          {canManageInvoice
+            ? " Pimpinan/Asisten bisa mengedit tanggal/nilai atau menghapus invoice yang sudah diinput."
             : ""}
         </p>
       </div>
@@ -273,7 +273,7 @@ export function InvoicePenawaranBlocks({
               <th className="px-3 py-2 font-medium text-right">Nilai</th>
               <th className="px-3 py-2 font-medium">Status</th>
               <th className="px-3 py-2 font-medium">PDF / Cetak</th>
-              {canDelete ? (
+              {canManageInvoice ? (
                 <th className="px-3 py-2 font-medium text-right">Aksi</th>
               ) : null}
             </tr>
@@ -282,7 +282,7 @@ export function InvoicePenawaranBlocks({
             {sorted.length === 0 ? (
               <tr>
                 <td
-                  colSpan={canDelete ? 7 : 6}
+                  colSpan={canManageInvoice ? 7 : 6}
                   className="px-3 py-6 text-center text-slate-500"
                 >
                   Belum ada invoice.
@@ -310,7 +310,7 @@ export function InvoicePenawaranBlocks({
                   {" · "}
                   {row.dicetak_at ? "Cetak ✓" : "Cetak —"}
                 </td>
-                {canDelete ? (
+                {canManageInvoice ? (
                   <td className="px-3 py-2 text-right">
                     <div className="flex flex-wrap justify-end gap-2">
                       <button
@@ -362,7 +362,7 @@ export function InvoicePenawaranBlocks({
               : `Penawaran ${penawaranNomor || "—"}`}
           </p>
 
-          {isEditing && canDelete ? (
+          {isEditing && canManageInvoice ? (
             <form
               className="mt-3 grid gap-3 rounded-xl border border-amber-200 bg-amber-50/60 p-4 sm:grid-cols-2"
               onSubmit={(e) => {
@@ -371,16 +371,9 @@ export function InvoicePenawaranBlocks({
               }}
             >
               <p className="text-sm text-black sm:col-span-2">
-                Edit invoice terbit — setelah disimpan, kunci PDF/cetak dibuka
-                ulang.
+                Edit invoice — ubah tanggal masuk / nilai. Setelah disimpan,
+                kunci PDF/cetak dibuka ulang.
               </p>
-              <div>
-                <MoneyInput
-                  label="Nilai (Rp)"
-                  value={editNilai}
-                  onChange={setEditNilai}
-                />
-              </div>
               <label className="block text-sm font-medium text-black">
                 Tanggal masuk
                 <input
@@ -391,6 +384,13 @@ export function InvoicePenawaranBlocks({
                   required
                 />
               </label>
+              <div>
+                <MoneyInput
+                  label="Nilai (Rp)"
+                  value={editNilai}
+                  onChange={setEditNilai}
+                />
+              </div>
               <label className="block text-sm font-medium text-black sm:col-span-2">
                 Keterangan
                 <input

@@ -68,7 +68,7 @@ export function InvoicePrintPanel({
   onInvoiceChange,
 }: Props) {
   const supabase = useMemo(() => createSupabaseBrowserClient(), []);
-  const { runProtected, canDelete, auditUpdate } = useEditAuth();
+  const { runProtected, canManageInvoice, auditUpdate } = useEditAuth();
   const [kopUrl, setKopUrl] = useState("");
   const [lineItems, setLineItems] = useState<InvoicePdfItem[]>([]);
   const [sjNomor, setSjNomor] = useState<string>("");
@@ -296,7 +296,7 @@ export function InvoicePrintPanel({
   }
 
   async function unlockPdf() {
-    if (!invoice || !canDelete) return;
+    if (!invoice || !canManageInvoice) return;
     const { data, error: err } = await supabase
       .from("invoice_penawaran")
       .update({ pdf_dibuat_at: null, ...auditUpdate() })
@@ -308,7 +308,7 @@ export function InvoicePrintPanel({
   }
 
   async function unlockPrint() {
-    if (!invoice || !canDelete) return;
+    if (!invoice || !canManageInvoice) return;
     const { data, error: err } = await supabase
       .from("invoice_penawaran")
       .update({ dicetak_at: null, ...auditUpdate() })
@@ -380,7 +380,7 @@ export function InvoicePrintPanel({
           >
             file.PDF
           </button>
-        ) : canDelete ? (
+        ) : canManageInvoice ? (
           <button
             type="button"
             onClick={() => runProtected(() => void unlockPdf())}
@@ -403,7 +403,7 @@ export function InvoicePrintPanel({
           >
             Print
           </button>
-        ) : canDelete ? (
+        ) : canManageInvoice ? (
           <button
             type="button"
             onClick={() => runProtected(() => void unlockPrint())}

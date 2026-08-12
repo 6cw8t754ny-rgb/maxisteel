@@ -7,6 +7,7 @@ import { PekerjaanListManager } from "@/components/pekerjaan/pekerjaan-list-mana
 import { PenawaranDokumenRingkas } from "@/components/penawaran/penawaran-dokumen-ringkas";
 import { MoneyInput } from "@/components/ui/money-input";
 import { ProgressBar } from "@/components/ui/progress-bar";
+import { useEditAuth } from "@/components/edit-auth/edit-auth-provider";
 import { useProtectedAction } from "@/hooks/use-protected-action";
 import type {
   InvoicePenawaran,
@@ -55,6 +56,7 @@ export function PenawaranDetailManager({
 }: Props) {
   const supabase = useMemo(() => createSupabaseBrowserClient(), []);
   const runProtected = useProtectedAction();
+  const { canDelete, auditUpdate } = useEditAuth();
   const [penawaran, setPenawaran] = useState<Penawaran>(initialPenawaran);
   const [jumlahHargaDraft, setJumlahHargaDraft] = useState(
     String(
@@ -64,6 +66,10 @@ export function PenawaranDetailManager({
   const [diskonDraft, setDiskonDraft] = useState(
     String(initialPenawaran.diskon ?? 0),
   );
+  const [tanggalDraft, setTanggalDraft] = useState(
+    initialPenawaran.tanggal || "",
+  );
+  const [tanggalSaving, setTanggalSaving] = useState(false);
   const [nilaiSaving, setNilaiSaving] = useState(false);
   const [pembayaran, setPembayaran] =
     useState<PembayaranPenawaran[]>(initialPembayaran);
@@ -106,6 +112,7 @@ export function PenawaranDetailManager({
         String(pn.data.jumlah_harga ?? pn.data.nilai_total ?? 0),
       );
       setDiskonDraft(String(pn.data.diskon ?? 0));
+      setTanggalDraft(pn.data.tanggal || "");
       setPembayaran(pb.data ?? []);
       setError(null);
     } catch (e) {
@@ -159,6 +166,29 @@ export function PenawaranDetailManager({
     () => hitungTotalPenawaran(parseNumberId(jumlahHargaDraft), parseNumberId(diskonDraft)),
     [jumlahHargaDraft, diskonDraft],
   );
+
+  async function saveTanggalPenawaran() {
+    if (!canDelete) {
+      setError("Hanya Pimpinan/Supervisor yang boleh mengubah tanggal penawaran.");
+      return;
+    }
+    if (!tanggalDraft) {
+      setError("Isi tanggal penawaran.");
+      return;
+    }
+    setTanggalSaving(true);
+    setError(null);
+    const { error: err } = await supabase
+      .from("penawaran")
+      .update({ tanggal: tanggalDraft, ...auditUpdate() })
+      .eq("id", penawaranId);
+    setTanggalSaving(false);
+    if (err) {
+      setError(err.message);
+      return;
+    }
+    await load();
+  }
 
   async function saveNilaiTotal() {
     setNilaiSaving(true);
@@ -240,9 +270,35 @@ export function PenawaranDetailManager({
             <h2 className="mt-2 text-2xl font-semibold text-black">
               {penawaran.nama}
             </h2>
-            <p className="mt-1 text-sm text-black">
-              {formatDate(penawaran.tanggal)}
-            </p>
+            {canDelete ? (
+              <div className="mt-2 flex flex-wrap items-end gap-2">
+                <label className="block text-sm font-medium text-black">
+                  Tanggal penawaran
+                  <input
+                    type="date"
+                    className="mt-1 block rounded-xl border px-3 py-2 text-sm"
+                    value={tanggalDraft}
+                    onChange={(e) => setTanggalDraft(e.target.value)}
+                  />
+                </label>
+                <button
+                  type="button"
+                  disabled={
+                    tanggalSaving || tanggalDraft === penawaran.tanggal
+                  }
+                  onClick={() =>
+                    runProtected(() => void saveTanggalPenawaran())
+                  }
+                  className="rounded-xl border border-slate-900 bg-slate-200 px-3 py-2 text-sm text-black disabled:opacity-50"
+                >
+                  {tanggalSaving ? "Menyimpan…" : "Simpan tanggal"}
+                </button>
+              </div>
+            ) : (
+              <p className="mt-1 text-sm text-black">
+                {formatDate(penawaran.tanggal)}
+              </p>
+            )}
             <div className="mt-4 flex flex-wrap items-center gap-3">
               {penawaran.file_pdf ? (
                 <a

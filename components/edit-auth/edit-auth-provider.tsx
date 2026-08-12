@@ -19,6 +19,7 @@ import {
   auditUpdateFields,
   canDeleteAny,
   canEditRecord,
+  canManageInvoice,
   canSeeAuthor,
   type AppUser,
 } from "@/lib/app-auth";
@@ -28,6 +29,8 @@ type AuthContextValue = {
   isLoading: boolean;
   canSeeAuthor: boolean;
   canDelete: boolean;
+  /** Edit/hapus invoice terbit (pimpinan / asisten / admin). */
+  canManageInvoice: boolean;
   canEdit: (record: {
     created_by?: string | null;
     created_at?: string | null;
@@ -81,6 +84,7 @@ export function EditAuthProvider({ children }: { children: React.ReactNode }) {
       isLoading,
       canSeeAuthor: user ? canSeeAuthor(user.role) : false,
       canDelete: user ? canDeleteAny(user.role) : false,
+      canManageInvoice: user ? canManageInvoice(user.role) : false,
       canEdit: (record) => (user ? canEditRecord(user, record) : false),
       auditInsert: () => (user ? auditInsertFields(user.id) : {}),
       auditUpdate: () => (user ? auditUpdateFields(user.id) : {}),
