@@ -10,7 +10,7 @@ import type {
   OngkosTukangPekerjaan,
   StatusBiayaBahan,
 } from "@/lib/database.types";
-import { formatCurrency, todayLocalISO } from "@/lib/format";
+import { formatCurrency, formatQty, parseQty, todayLocalISO } from "@/lib/format";
 import { hitungModalItem } from "@/lib/modal";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
@@ -181,7 +181,7 @@ export function ModalPekerjaanPanel({
     setEditingBahanId(row.id);
     setEditBahan({
       nama_barang: row.nama_barang,
-      qty: String(row.qty ?? 0),
+      qty: formatQty(row.qty ?? 0),
       satuan: row.satuan || "pcs",
       harga_rencana: String(row.harga_rencana ?? 0),
       harga_beli: String(row.harga_beli ?? 0),
@@ -229,7 +229,7 @@ export function ModalPekerjaanPanel({
         .from("biaya_bahan_pekerjaan")
         .update({
           nama_barang: nama,
-          qty: Number(editBahan.qty) || 0,
+          qty: parseQty(editBahan.qty),
           satuan,
           harga_rencana: hargaRencana,
           harga_beli: hargaBeli,
@@ -305,7 +305,7 @@ export function ModalPekerjaanPanel({
       const satuan = /^\d+[.,]?\d*$/.test(satuanRaw) ? "pcs" : satuanRaw;
       siap.push({
         nama_barang: nama,
-        qty: Number((qtys[i] || "1").replace(",", ".")) || 0,
+        qty: parseQty(qtys[i] || "1"),
         satuan,
         harga: Number(parseHargaExcel(hargas[i] || "")) || 0,
       });
@@ -459,8 +459,8 @@ export function ModalPekerjaanPanel({
       title: row.nama_barang,
       subtitle:
         mode === "rab"
-          ? `Bahan · ${row.qty} ${row.satuan} · ${formatCurrency(Number(row.qty) * Number(row.harga_rencana))}`
-          : `Bahan · ${row.qty} ${row.satuan} · ${formatCurrency(Number(row.qty) * Number(row.harga_beli))}${
+          ? `Bahan · ${formatQty(row.qty)} ${row.satuan} · ${formatCurrency(Number(row.qty) * Number(row.harga_rencana))}`
+          : `Bahan · ${formatQty(row.qty)} ${row.satuan} · ${formatCurrency(Number(row.qty) * Number(row.harga_beli))}${
               row.tanggal_beli ? ` · ${row.tanggal_beli}` : ""
             }`,
       allowEdit: canEdit(row),
@@ -548,15 +548,18 @@ export function ModalPekerjaanPanel({
                 Qty
                 <input
                   required
-                  type="number"
-                  min={0}
-                  step="any"
+                  type="text"
+                  inputMode="decimal"
+                  placeholder="1 atau 1/2, 1/4"
                   className="mt-1 w-full rounded-lg border px-2 py-1.5 text-sm tabular-nums"
                   value={editBahan.qty}
                   onChange={(e) =>
                     setEditBahan({ ...editBahan, qty: e.target.value })
                   }
                 />
+                <span className="mt-0.5 block text-[11px] font-normal text-slate-500">
+                  Boleh pecahan: 1/2, 1/4, 0.5
+                </span>
               </label>
               <label className="block text-xs font-medium text-black">
                 Satuan
@@ -701,7 +704,7 @@ export function ModalPekerjaanPanel({
               <h4 className="text-sm font-semibold text-black">Tambah bahan</h4>
               <p className="mt-0.5 text-[11px] text-slate-500">
                 Copy satu kolom dari Excel → tempel di kotak yang sesuai → Simpan
-                semua.
+                semua. Qty boleh pecahan (1/2, 1/4, 0.5).
               </p>
             </div>
             <form className="space-y-3" onSubmit={(e) => void saveBahanMulti(e)}>
@@ -742,9 +745,9 @@ export function ModalPekerjaanPanel({
                     onChange={setColBahanNama}
                   />
                   <ColPasteBox
-                    label="Qty"
+                    label="Qty (boleh 1/2, 1/4)"
                     value={colBahanQty}
-                    placeholder={"12\n4\n100"}
+                    placeholder={"1\n1/2\n1/4\n0.5"}
                     onChange={setColBahanQty}
                   />
                   <ColPasteBox

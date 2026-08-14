@@ -28,6 +28,58 @@ export function parseNumberId(value: string): number {
   return Number(cleaned);
 }
 
+/**
+ * Parse qty bahan (boleh pecahan).
+ * Contoh: "1/2", "1/4", "0.5", "0,5", "1½" → number.
+ */
+export function parseQty(value: string | number | null | undefined): number {
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? value : 0;
+  }
+  let raw = String(value ?? "")
+    .trim()
+    .replace(/\s+/g, "")
+    .replace(/½/g, "1/2")
+    .replace(/¼/g, "1/4")
+    .replace(/¾/g, "3/4");
+  if (!raw) return 0;
+
+  // "1 1/2" / "1½" sudah dinormalisasi; "1+1/2"
+  raw = raw.replace(/\+/g, "");
+
+  const mixed = /^(\d+)[\/⁄](\d+)$/.exec(raw);
+  if (mixed) {
+    const a = Number(mixed[1]);
+    const b = Number(mixed[2]);
+    if (b > 0 && Number.isFinite(a) && Number.isFinite(b)) return a / b;
+  }
+
+  // Desimal: 0.5 / 0,5 (bukan pemisah ribuan)
+  const decimal = raw.replace(",", ".");
+  if (/^\d+(\.\d+)?$/.test(decimal)) {
+    const n = Number(decimal);
+    return Number.isFinite(n) ? n : 0;
+  }
+
+  return 0;
+}
+
+/** Tampilkan qty: 0.5 → "1/2", 0.25 → "1/4", lainnya desimal rapi. */
+export function formatQty(value: number | string | null | undefined): string {
+  const n = typeof value === "number" ? value : parseQty(String(value ?? ""));
+  if (!Number.isFinite(n)) return "0";
+  const rounded = Math.round(n * 1000) / 1000;
+  const eps = 1e-6;
+  if (Math.abs(rounded - 0.5) < eps) return "1/2";
+  if (Math.abs(rounded - 0.25) < eps) return "1/4";
+  if (Math.abs(rounded - 0.75) < eps) return "3/4";
+  if (Math.abs(rounded - 0.125) < eps) return "1/8";
+  if (Math.abs(rounded - Math.round(rounded)) < eps) {
+    return String(Math.round(rounded));
+  }
+  return String(Number(rounded.toFixed(3)));
+}
+
 /** Tanggal hari ini (kalender lokal) sebagai YYYY-MM-DD. */
 export function todayLocalISO() {
   const d = new Date();

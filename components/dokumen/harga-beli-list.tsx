@@ -9,6 +9,7 @@ import {
   ringkasHargaBeli,
   type HargaBeliTransaksi,
 } from "@/lib/harga-beli";
+import { formatQty } from "@/lib/format";
 
 type Props = {
   awalISO: string;
@@ -201,7 +202,7 @@ export function HargaBeliList({ awalISO, akhirISO, transaksi }: Props) {
                     {r.supplier || "—"}
                   </td>
                   <td className="px-3 py-2 text-right tabular-nums text-black">
-                    {r.qty}
+                    {formatQty(r.qty)}
                   </td>
                   <td className="px-3 py-2 text-right tabular-nums text-black">
                     {labelHarga(r.hargaSatuan)}
