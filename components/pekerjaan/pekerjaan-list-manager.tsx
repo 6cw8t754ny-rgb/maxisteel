@@ -25,7 +25,7 @@ import type {
   PembayaranPenawaran,
   Penawaran,
 } from "@/lib/database.types";
-import { formatCurrency, parseNumberId } from "@/lib/format";
+import { formatCurrency, formatQty, parseNumberId, parseQty } from "@/lib/format";
 import {
   groupByPekerjaanId,
   hitungModalItem,
@@ -776,7 +776,7 @@ export function PekerjaanListManager({
         nama,
         tipe: form.tipe,
         ukuran: form.ukuran.trim(),
-        qty: Math.max(0.01, parseNumberId(form.qty) || 1),
+        qty: Math.max(0.01, Math.round((parseQty(form.qty) || 1) * 100) / 100),
         harga_jual: canEditHarga ? parseNumberId(form.harga_jual) : 0,
         opsi_downpayment: "tidak" as const,
         invoice: "belum" as const,
@@ -854,7 +854,7 @@ export function PekerjaanListManager({
     input: { qty: number; hargaSatuan: number },
   ) {
     setError(null);
-    const qty = Math.max(0.01, Number(input.qty) || 1);
+    const qty = Math.max(0.01, Math.round((Number(input.qty) || 1) * 100) / 100);
     const harga_jual = Math.max(0, Number(input.hargaSatuan) || 0);
     const { error: err } = await supabase
       .from("pekerjaan")
@@ -996,9 +996,12 @@ export function PekerjaanListManager({
                     inputMode="decimal"
                     className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-black tabular-nums"
                     value={form.qty}
-                    placeholder="1"
+                    placeholder="1 atau 1.25"
                     onChange={(e) => setForm({ ...form, qty: e.target.value })}
                   />
+                  <span className="mt-0.5 block text-xs font-normal text-slate-500">
+                    Boleh 2 angka di belakang koma (mis. 1.25, 0.5)
+                  </span>
                 </label>
                 <MoneyInput
                   label="Harga satuan"
@@ -1009,7 +1012,7 @@ export function PekerjaanListManager({
                   Jumlah keseluruhan{" "}
                   <span className="font-semibold tabular-nums text-black">
                     {formatCurrency(
-                      Math.max(0.01, parseNumberId(form.qty) || 1) *
+                      Math.max(0.01, parseQty(form.qty) || 1) *
                         parseNumberId(form.harga_jual),
                     )}
                   </span>
@@ -1209,7 +1212,7 @@ export function PekerjaanListManager({
                               />
                             ) : (
                               <p className="text-sm text-black">
-                                {Number(item.qty) || 1} ×{" "}
+                                {formatQty(Number(item.qty) || 1)} ×{" "}
                                 {formatCurrency(Number(item.harga_jual) || 0)} ={" "}
                                 <span className="font-semibold tabular-nums">
                                   {formatCurrency(
@@ -1562,17 +1565,17 @@ function HargaQtyInline({
   hargaSatuan: number;
   onSave: (input: { qty: number; hargaSatuan: number }) => void;
 }) {
-  const [draftQty, setDraftQty] = useState(String(qty || 1));
+  const [draftQty, setDraftQty] = useState(formatQty(qty || 1));
   const [draftHarga, setDraftHarga] = useState(String(hargaSatuan || ""));
   useEffect(() => {
-    setDraftQty(String(qty || 1));
+    setDraftQty(formatQty(qty || 1));
   }, [qty]);
   useEffect(() => {
     setDraftHarga(String(hargaSatuan || ""));
   }, [hargaSatuan]);
 
   const total =
-    Math.max(0.01, parseNumberId(draftQty) || 1) * parseNumberId(draftHarga);
+    Math.max(0.01, parseQty(draftQty) || 1) * parseNumberId(draftHarga);
 
   return (
     <div className="space-y-2">
@@ -1584,6 +1587,7 @@ function HargaQtyInline({
             inputMode="decimal"
             className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm tabular-nums text-black"
             value={draftQty}
+            placeholder="1.25"
             onChange={(e) => setDraftQty(e.target.value)}
           />
         </label>
@@ -1599,7 +1603,7 @@ function HargaQtyInline({
           className="rounded-lg border border-slate-900 bg-slate-200 px-3 py-2 text-xs font-medium text-black"
           onClick={() =>
             onSave({
-              qty: Math.max(0.01, parseNumberId(draftQty) || 1),
+              qty: Math.max(0.01, Math.round((parseQty(draftQty) || 1) * 100) / 100),
               hargaSatuan: parseNumberId(draftHarga),
             })
           }
