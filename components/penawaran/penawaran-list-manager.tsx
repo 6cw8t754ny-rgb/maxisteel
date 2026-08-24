@@ -6,6 +6,11 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ProgressBar } from "@/components/ui/progress-bar";
 import { MoneyInput } from "@/components/ui/money-input";
 import type { PembayaranPenawaran, Penawaran } from "@/lib/database.types";
+import {
+  HARI_SEBELUM_ARSIP,
+  statusArsipDariSelesai,
+  tanggalBayarTerakhirDari,
+} from "@/lib/arsip-proyek";
 import { formatCurrency, formatDate, parseNumberId, todayLocalISO } from "@/lib/format";
 import {
   hitungTotalPenawaran,
@@ -23,6 +28,9 @@ type ProgressSnapshot = {
   pctPekerjaan: number;
   pctGabungan: number;
   itemCount: number;
+  pelunasanLunas: boolean;
+  diArsip: boolean;
+  arsipPada: string | null;
 };
 
 type Props = {
@@ -52,6 +60,9 @@ const emptyProgress: ProgressSnapshot = {
   pctPekerjaan: 0,
   pctGabungan: 0,
   itemCount: 0,
+  pelunasanLunas: false,
+  diArsip: false,
+  arsipPada: null,
 };
 
 async function withTimeout<T>(promise: PromiseLike<T>, ms: number, label: string): Promise<T> {
@@ -87,6 +98,7 @@ export function PenawaranListManager({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(initialError);
   const [loading, setLoading] = useState(initialList.length === 0 && !initialError);
+  const [tab, setTab] = useState<"aktif" | "arsip">("aktif");
 
   const loadProgressForRows = useCallback(
     async (rows: Penawaran[]) => {
@@ -102,7 +114,7 @@ export function PenawaranListManager({
             const [payRes, pkRes] = await Promise.all([
               supabase
                 .from("pembayaran_penawaran")
-                .select("jenis, jumlah")
+                .select("jenis, jumlah, tanggal_bayar")
                 .eq("penawaran_id", row.id),
               supabase
                 .from("pekerjaan")
@@ -110,10 +122,25 @@ export function PenawaranListManager({
                 .eq("penawaran_id", row.id),
             ]);
 
-            const pembayaran = (payRes.data ?? []) as Pick<PembayaranPenawaran, "jenis" | "jumlah">[];
-            const ringkasan = ringkasanKeuanganPenawaran(row, pembayaran as PembayaranPenawaran[]);
+            const pembayaran = (payRes.data ?? []) as Pick<
+              PembayaranPenawaran,
+              "jenis" | "jumlah" | "tanggal_bayar"
+            >[];
+            const ringkasan = ringkasanKeuanganPenawaran(
+              row,
+              pembayaran as PembayaranPenawaran[],
+            );
             const pekerjaan = pkRes.data ?? [];
             const pctPekerjaan = rataRataProgressPekerjaan(pekerjaan);
+            const pctGabungan = persentaseGabunganKeuanganPekerjaan(
+              ringkasan.pctTotalBayar,
+              pctPekerjaan,
+            );
+            const arsip = statusArsipDariSelesai({
+              pctGabungan,
+              pelunasanLunas: ringkasan.pelunasanLunas,
+              tanggalBayarTerakhir: tanggalBayarTerakhirDari(pembayaran),
+            });
 
             return [
               row.id,
@@ -123,11 +150,11 @@ export function PenawaranListManager({
                 pctPelunasan: ringkasan.pctPelunasan,
                 pctTotalBayar: ringkasan.pctTotalBayar,
                 pctPekerjaan,
-                pctGabungan: persentaseGabunganKeuanganPekerjaan(
-                  ringkasan.pctTotalBayar,
-                  pctPekerjaan,
-                ),
+                pctGabungan,
                 itemCount: pekerjaan.length,
+                pelunasanLunas: ringkasan.pelunasanLunas,
+                diArsip: arsip.diArsip,
+                arsipPada: arsip.arsipPada,
               } satisfies ProgressSnapshot,
             ] as const;
           }),
@@ -371,13 +398,60 @@ export function PenawaranListManager({
       </section>
 
       <section className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => setTab("aktif")}
+              className={`rounded-lg border px-3 py-1.5 text-xs font-medium ${
+                tab === "aktif"
+                  ? "border-slate-900 bg-slate-200 text-black"
+                  : "bg-white text-slate-700"
+              }`}
+            >
+              Aktif
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab("arsip")}
+              className={`rounded-lg border px-3 py-1.5 text-xs font-medium ${
+                tab === "arsip"
+                  ? "border-slate-900 bg-slate-200 text-black"
+                  : "bg-white text-slate-700"
+              }`}
+            >
+              Arsip
+            </button>
+          </div>
+          <p className="text-[11px] text-slate-500">
+            100% + lunas → pindah ke Arsip setelah {HARI_SEBELUM_ARSIP} hari
+          </p>
+        </div>
+
         {loading ? <p className="text-sm text-black">Memuat…</p> : null}
         {!loading && list.length === 0 ? (
           <p className="rounded-2xl border border-dashed bg-white px-6 py-10 text-center text-sm text-black">
             Belum ada penawaran. Buat penawaran pertama untuk proyek ini.
           </p>
         ) : null}
-        {list.map((item) => {
+        {!loading &&
+        list.filter((item) => {
+          const diArsip = (progressById[item.id] ?? emptyProgress).diArsip;
+          return tab === "arsip" ? diArsip : !diArsip;
+        }).length === 0 &&
+        list.length > 0 ? (
+          <p className="rounded-2xl border border-dashed bg-white px-6 py-8 text-center text-sm text-slate-600">
+            {tab === "arsip"
+              ? "Belum ada penawaran di arsip."
+              : "Tidak ada penawaran aktif (semua sudah di arsip)."}
+          </p>
+        ) : null}
+        {list
+          .filter((item) => {
+            const diArsip = (progressById[item.id] ?? emptyProgress).diArsip;
+            return tab === "arsip" ? diArsip : !diArsip;
+          })
+          .map((item) => {
           const progress = progressById[item.id] ?? {
             ...emptyProgress,
             itemCount: itemCount[item.id] ?? 0,
@@ -392,11 +466,20 @@ export function PenawaranListManager({
                 <div>
                   <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
                     {item.nomor || "Tanpa nomor"}
+                    {progress.diArsip ? " · Arsip" : ""}
                   </p>
                   <h3 className="mt-1 text-lg font-semibold text-black">{item.nama}</h3>
                   <p className="mt-1 text-sm text-black">{formatDate(item.tanggal)}</p>
                   {item.file_pdf ? (
                     <p className="mt-1 text-xs text-slate-600">PDF penawaran tersedia</p>
+                  ) : null}
+                  {!progress.diArsip &&
+                  progress.pctGabungan >= 100 &&
+                  progress.pelunasanLunas &&
+                  progress.arsipPada ? (
+                    <p className="mt-1 text-xs text-amber-700">
+                      Masuk arsip mulai {formatDate(progress.arsipPada)}
+                    </p>
                   ) : null}
                 </div>
                 <div className="text-right text-sm text-black">

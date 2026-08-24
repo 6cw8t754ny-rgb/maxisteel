@@ -16,6 +16,7 @@ import {
   jatuhTempoDariInvoice,
   pilihInvoicePelunasan,
   rekapOmsetPerBulan,
+  rekapPiutangPerKontraktor,
   uangPribadiTerpakai,
 } from "@/lib/finance";
 import { todayLocalISO } from "@/lib/format";
@@ -190,6 +191,7 @@ export default async function DashboardPage() {
         nama: p.nama,
         tanggal: p.tanggal,
         alamat: lokasi?.alamat ?? "—",
+        kontraktorId,
         kontraktorNama: kontraktorMap[kontraktorId] ?? "—",
         nilaiTotal: ringkas.nilaiTotal,
         terbayar: ringkas.totalTerbayar,
@@ -211,6 +213,18 @@ export default async function DashboardPage() {
       nilaiTotal: r.nilaiTotal,
       modalAktual: r.modalAktual,
     })),
+  );
+
+  const piutangPerKontraktor = rekapPiutangPerKontraktor(
+    rekapPenawaran.map((r) => ({
+      kontraktorId: r.kontraktorId,
+      kontraktorNama: r.kontraktorNama,
+      sisa: r.sisa,
+    })),
+  );
+  const totalPiutang = piutangPerKontraktor.reduce(
+    (acc, row) => acc + row.piutang,
+    0,
   );
 
   const uangMasuk = (pembayaranRes.data ?? []).reduce(
@@ -265,6 +279,8 @@ export default async function DashboardPage() {
         uangMasuk={uangMasuk}
         uangKeluar={uangKeluar}
         pribadiTerpakai={pribadiTerpakai}
+        totalPiutang={totalPiutang}
+        piutangPerKontraktor={piutangPerKontraktor}
         totalEstimasi={totalEstimasi}
         totalAktual={totalAktual}
         totalSelisih={totalSelisih}

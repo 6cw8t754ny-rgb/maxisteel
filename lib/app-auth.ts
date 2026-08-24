@@ -112,7 +112,9 @@ export function roleAllowsPath(role: AppUserRole, pathname: string): boolean {
       path === "/finance" ||
       path.startsWith("/finance/") ||
       path === "/dokumen" ||
-      path.startsWith("/dokumen/")
+      path.startsWith("/dokumen/") ||
+      path === "/stok" ||
+      path.startsWith("/stok/")
     );
   }
 
@@ -135,6 +137,7 @@ export function navItemsForRole(role: AppUserRole): NavItem[] {
     { href: "/", label: "Management" },
     { href: "/kontraktor", label: "Kontraktor" },
     { href: "/modal", label: "Modal" },
+    { href: "/stok", label: "Stock Inventory" },
     { href: "/dokumen", label: "Dokumen" },
     { href: "/finance", label: "Finance" },
     { href: "/produksi", label: "Produksi" },
@@ -165,6 +168,11 @@ export function canManageInvoice(role: AppUserRole): boolean {
   return (
     role === "pimpinan" || role === "supervisor" || role === "admin"
   );
+}
+
+/** Kelola stok bahan (master + mutasi). Sama akses invoice. */
+export function canManageStok(role: AppUserRole): boolean {
+  return canManageInvoice(role);
 }
 
 export function localDateISO(d = new Date()): string {

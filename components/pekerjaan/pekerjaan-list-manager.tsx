@@ -1230,6 +1230,7 @@ export function PekerjaanListManager({
                         {canEditModal ? (
                         <ModalPekerjaanPanel
                           pekerjaanId={item.id}
+                          pekerjaanNama={item.nama}
                           bahan={bahanByPekerjaan[item.id] ?? []}
                           ongkos={ongkosByPekerjaan[item.id] ?? []}
                           onChange={() => void load()}

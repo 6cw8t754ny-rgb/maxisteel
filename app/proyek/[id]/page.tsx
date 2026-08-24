@@ -4,6 +4,10 @@ import { AppShell } from "@/components/app-shell";
 import { PenawaranListManager } from "@/components/penawaran/penawaran-list-manager";
 import type { PembayaranPenawaran } from "@/lib/database.types";
 import {
+  statusArsipDariSelesai,
+  tanggalBayarTerakhirDari,
+} from "@/lib/arsip-proyek";
+import {
   persentaseGabunganKeuanganPekerjaan,
   rataRataProgressPekerjaan,
   ringkasanKeuanganPenawaran,
@@ -43,15 +47,30 @@ export default async function ProyekPage({ params }: Props) {
       const [payRes, pkRes] = await Promise.all([
         supabase
           .from("pembayaran_penawaran")
-          .select("jenis, jumlah")
+          .select("jenis, jumlah, tanggal_bayar")
           .eq("penawaran_id", row.id),
         supabase.from("pekerjaan").select("persentase_total").eq("penawaran_id", row.id),
       ]);
 
-      const pembayaran = (payRes.data ?? []) as Pick<PembayaranPenawaran, "jenis" | "jumlah">[];
-      const ringkasan = ringkasanKeuanganPenawaran(row, pembayaran as PembayaranPenawaran[]);
+      const pembayaran = (payRes.data ?? []) as Pick<
+        PembayaranPenawaran,
+        "jenis" | "jumlah" | "tanggal_bayar"
+      >[];
+      const ringkasan = ringkasanKeuanganPenawaran(
+        row,
+        pembayaran as PembayaranPenawaran[],
+      );
       const pekerjaan = pkRes.data ?? [];
       const pctPekerjaan = rataRataProgressPekerjaan(pekerjaan);
+      const pctGabungan = persentaseGabunganKeuanganPekerjaan(
+        ringkasan.pctTotalBayar,
+        pctPekerjaan,
+      );
+      const arsip = statusArsipDariSelesai({
+        pctGabungan,
+        pelunasanLunas: ringkasan.pelunasanLunas,
+        tanggalBayarTerakhir: tanggalBayarTerakhirDari(pembayaran),
+      });
 
       return [
         row.id,
@@ -61,11 +80,11 @@ export default async function ProyekPage({ params }: Props) {
           pctPelunasan: ringkasan.pctPelunasan,
           pctTotalBayar: ringkasan.pctTotalBayar,
           pctPekerjaan,
-          pctGabungan: persentaseGabunganKeuanganPekerjaan(
-            ringkasan.pctTotalBayar,
-            pctPekerjaan,
-          ),
+          pctGabungan,
           itemCount: pekerjaan.length,
+          pelunasanLunas: ringkasan.pelunasanLunas,
+          diArsip: arsip.diArsip,
+          arsipPada: arsip.arsipPada,
         },
       ] as const;
     }),

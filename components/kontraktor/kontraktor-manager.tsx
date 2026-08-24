@@ -3,15 +3,27 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import type { Kontraktor } from "@/lib/database.types";
+import type { Kontraktor, PembayaranPenawaran, Penawaran } from "@/lib/database.types";
 import { AuthorHint } from "@/components/auth/author-hint";
 import { useEditAuth } from "@/components/edit-auth/edit-auth-provider";
 import { useProtectedAction } from "@/hooks/use-protected-action";
+import {
+  HARI_SEBELUM_ARSIP,
+  semuaAnakDiArsip,
+  statusArsipDariSelesai,
+  tanggalBayarTerakhirDari,
+} from "@/lib/arsip-proyek";
+import {
+  persentaseGabunganKeuanganPekerjaan,
+  rataRataProgressPekerjaan,
+  ringkasanKeuanganPenawaran,
+} from "@/lib/penawaran";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 export type KontraktorRow = Kontraktor & {
   lokasi_count: number;
   author_name?: string | null;
+  diArsip?: boolean;
 };
 
 type Props = {
@@ -49,6 +61,7 @@ export function KontraktorManager({
   const [loading, setLoading] = useState(initialRows.length === 0 && !initialError);
   const [error, setError] = useState<string | null>(initialError);
   const [success, setSuccess] = useState<string | null>(null);
+  const [tab, setTab] = useState<"aktif" | "arsip">("aktif");
 
   const load = useCallback(async () => {
     try {
@@ -84,20 +97,75 @@ export function KontraktorManager({
       const withCounts = await withTimeout(
         Promise.all(
           kontraktorList.map(async (row) => {
-            const { count } = await supabase
+            const { data: lokasiRows } = await supabase
               .from("lokasi")
-              .select("id", { count: "exact", head: true })
+              .select("id")
               .eq("kontraktor_id", row.id);
+            const lokasiList = lokasiRows ?? [];
+
+            const lokasiArsipFlags = await Promise.all(
+              lokasiList.map(async (lok) => {
+                const { data: penawaranRows } = await supabase
+                  .from("penawaran")
+                  .select("*")
+                  .eq("lokasi_id", lok.id);
+                const list = (penawaranRows ?? []) as Penawaran[];
+                if (list.length === 0) return { diArsip: false };
+
+                const flags = await Promise.all(
+                  list.map(async (pn) => {
+                    const [payRes, pkRes] = await Promise.all([
+                      supabase
+                        .from("pembayaran_penawaran")
+                        .select("jenis, jumlah, tanggal_bayar")
+                        .eq("penawaran_id", pn.id),
+                      supabase
+                        .from("pekerjaan")
+                        .select("persentase_total")
+                        .eq("penawaran_id", pn.id),
+                    ]);
+                    const pembayaran = (payRes.data ?? []) as Pick<
+                      PembayaranPenawaran,
+                      "jenis" | "jumlah" | "tanggal_bayar"
+                    >[];
+                    const ringkasan = ringkasanKeuanganPenawaran(
+                      pn,
+                      pembayaran as PembayaranPenawaran[],
+                    );
+                    const pctPekerjaan = rataRataProgressPekerjaan(
+                      pkRes.data ?? [],
+                    );
+                    const pctGabungan = persentaseGabunganKeuanganPekerjaan(
+                      ringkasan.pctTotalBayar,
+                      pctPekerjaan,
+                    );
+                    return statusArsipDariSelesai({
+                      pctGabungan,
+                      pelunasanLunas: ringkasan.pelunasanLunas,
+                      tanggalBayarTerakhir:
+                        tanggalBayarTerakhirDari(pembayaran),
+                    });
+                  }),
+                );
+                return {
+                  diArsip: semuaAnakDiArsip(
+                    flags.map((f) => ({ diArsip: f.diArsip })),
+                  ),
+                };
+              }),
+            );
+
             return {
               ...row,
-              lokasi_count: count ?? 0,
+              lokasi_count: lokasiList.length,
               author_name: row.created_by
                 ? nameById.get(row.created_by) ?? null
                 : null,
+              diArsip: semuaAnakDiArsip(lokasiArsipFlags),
             };
           }),
         ),
-        10000,
+        30000,
         "Load jumlah lokasi",
       );
 
@@ -267,10 +335,42 @@ export function KontraktorManager({
 
       <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="border-b px-6 py-4">
-          <h2 className="text-lg font-semibold">Daftar Kontraktor</h2>
-          <p className="text-sm text-black">
-            Klik nama untuk kelola beberapa alamat proyek di bawah kontraktor tersebut.
-          </p>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="text-lg font-semibold">Daftar Kontraktor</h2>
+              <p className="text-sm text-black">
+                Klik nama untuk kelola beberapa alamat proyek di bawah kontraktor tersebut.
+              </p>
+              <p className="mt-1 text-[11px] text-slate-500">
+                Semua lokasi selesai 100%+lunas → arsip setelah {HARI_SEBELUM_ARSIP}{" "}
+                hari
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setTab("aktif")}
+                className={`rounded-lg border px-3 py-1.5 text-xs font-medium ${
+                  tab === "aktif"
+                    ? "border-slate-900 bg-slate-200 text-black"
+                    : "bg-white text-slate-700"
+                }`}
+              >
+                Aktif
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab("arsip")}
+                className={`rounded-lg border px-3 py-1.5 text-xs font-medium ${
+                  tab === "arsip"
+                    ? "border-slate-900 bg-slate-200 text-black"
+                    : "bg-white text-slate-700"
+                }`}
+              >
+                Arsip
+              </button>
+            </div>
+          </div>
         </div>
         <div className="p-6">
           {loading ? (
@@ -279,7 +379,11 @@ export function KontraktorManager({
             <p className="text-sm text-black">Belum ada kontraktor.</p>
           ) : (
             <ul className="space-y-3">
-              {rows.map((row) => (
+              {rows
+                .filter((row) =>
+                  tab === "arsip" ? Boolean(row.diArsip) : !row.diArsip,
+                )
+                .map((row) => (
                 <li
                   key={row.id}
                   className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4"
@@ -290,6 +394,11 @@ export function KontraktorManager({
                       className="text-lg font-semibold text-black hover:underline"
                     >
                       {row.nama}
+                      {row.diArsip ? (
+                        <span className="ml-2 text-xs font-normal text-slate-500">
+                          Arsip
+                        </span>
+                      ) : null}
                     </Link>
                     <p className="mt-1 text-sm text-black">
                       {row.lokasi_count} alamat proyek
@@ -331,6 +440,15 @@ export function KontraktorManager({
                   </div>
                 </li>
               ))}
+              {rows.filter((row) =>
+                tab === "arsip" ? Boolean(row.diArsip) : !row.diArsip,
+              ).length === 0 ? (
+                <li className="rounded-xl border border-dashed p-6 text-center text-sm text-slate-600">
+                  {tab === "arsip"
+                    ? "Belum ada kontraktor di arsip."
+                    : "Tidak ada kontraktor aktif (semua sudah di arsip)."}
+                </li>
+              ) : null}
             </ul>
           )}
         </div>

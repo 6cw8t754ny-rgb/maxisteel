@@ -14,6 +14,7 @@ import {
   pdfBytesToBlobUrl,
   poBahanPdfFilename,
 } from "@/lib/po-bahan-pdf";
+import { syncPoStokMasuk } from "@/lib/stok-sync";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 type Props = {
@@ -34,7 +35,7 @@ function downloadPdfBytes(bytes: Uint8Array, filename: string) {
 
 export function PoBahanPanel({ penawaranId, initialList = [] }: Props) {
   const supabase = useMemo(() => createSupabaseBrowserClient(), []);
-  const { runProtected } = useEditAuth();
+  const { runProtected, user } = useEditAuth();
   const [list, setList] = useState<PoBahanWithItems[]>(initialList);
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState({
@@ -144,8 +145,29 @@ export function PoBahanPanel({ penawaranId, initialList = [] }: Props) {
 
   async function updateStatus(id: string, status: PoBahan["status"]) {
     const { error: err } = await supabase.from("po_bahan").update({ status }).eq("id", id);
-    if (err) setError(err.message);
-    else await load();
+    if (err) {
+      setError(err.message);
+      return;
+    }
+    try {
+      const result = await syncPoStokMasuk(supabase, id, {
+        createdBy: user?.id ?? null,
+      });
+      if (status === "diterima" && result.unmatched.length > 0) {
+        const list = result.unmatched
+          .slice(0, 5)
+          .map((u) => `• ${u.uraian}${u.ukuran ? ` · ${u.ukuran}` : ""}`)
+          .join("\n");
+        setError(
+          `PO diterima. ${result.matched} item masuk stok. ${result.unmatched.length} belum cocok katalog:\n${list}`,
+        );
+      } else {
+        setError(null);
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Gagal sinkron stok dari PO");
+    }
+    await load();
   }
 
   async function addItem(poBahanId: string) {
@@ -161,13 +183,17 @@ export function PoBahanPanel({ penawaranId, initialList = [] }: Props) {
       return;
     }
     const harga = parseNumberId(formState.harga);
+    if (harga <= 0) {
+      setError("Isi harga satuan (wajib) supaya nilai stok akurat.");
+      return;
+    }
 
     const { error: err } = await supabase.from("po_bahan_item").insert({
       po_bahan_id: poBahanId,
       uraian: item,
       ukuran: formState.ukuran.trim(),
       qty: Number(formState.qty || 1),
-      harga_satuan: harga > 0 ? harga : 0,
+      harga_satuan: harga,
     });
     if (err) {
       setError(err.message);
@@ -177,13 +203,45 @@ export function PoBahanPanel({ penawaranId, initialList = [] }: Props) {
       ...prev,
       [poBahanId]: { item: "", ukuran: "", qty: "1", harga: "" },
     }));
+    const po = list.find((p) => p.id === poBahanId);
+    if (po?.status === "diterima") {
+      try {
+        const result = await syncPoStokMasuk(supabase, poBahanId, {
+          createdBy: user?.id ?? null,
+        });
+        if (result.unmatched.length > 0) {
+          setError(
+            `Item ditambah. ${result.unmatched.length} item PO belum cocok katalog stok.`,
+          );
+        } else {
+          setError(null);
+        }
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Gagal sinkron stok");
+      }
+    } else {
+      setError(null);
+    }
     await load();
   }
 
   async function removeItem(id: string) {
+    const parent = list.find((p) => p.items.some((it) => it.id === id));
     const { error: err } = await supabase.from("po_bahan_item").delete().eq("id", id);
-    if (err) setError(err.message);
-    else await load();
+    if (err) {
+      setError(err.message);
+      return;
+    }
+    if (parent?.status === "diterima") {
+      try {
+        await syncPoStokMasuk(supabase, parent.id, {
+          createdBy: user?.id ?? null,
+        });
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Gagal sinkron stok");
+      }
+    }
+    await load();
   }
 
   async function generatePdf(po: PoBahanWithItems): Promise<GeneratedPdf | null> {
@@ -286,7 +344,7 @@ export function PoBahanPanel({ penawaranId, initialList = [] }: Props) {
       </p>
 
       {error ? (
-        <p className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-black">
+        <p className="mt-3 whitespace-pre-line rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-black">
           {error}
         </p>
       ) : null}
@@ -388,30 +446,49 @@ export function PoBahanPanel({ penawaranId, initialList = [] }: Props) {
                   {po.items.length === 0 ? (
                     <li className="text-xs text-slate-500">Belum ada item.</li>
                   ) : null}
-                  {po.items.map((item) => (
-                    <li
-                      key={item.id}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 py-2 text-xs"
-                    >
-                      <span>
-                        {item.uraian}
-                        {item.ukuran ? ` · ukuran ${item.ukuran}` : ""}
-                        {" · qty "}
-                        {item.qty}
-                        {Number(item.harga_satuan) > 0
-                          ? ` · ${formatCurrency(Number(item.harga_satuan))}`
-                          : ""}
-                      </span>
-                      <button
-                        type="button"
-                        className="text-rose-700 hover:underline"
-                        onClick={() => removeItem(item.id)}
+                  {po.items.map((item) => {
+                    const qty = Number(item.qty) || 0;
+                    const harga = Number(item.harga_satuan) || 0;
+                    const subtotal = qty * harga;
+                    return (
+                      <li
+                        key={item.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 py-2 text-xs"
                       >
-                        Hapus
-                      </button>
-                    </li>
-                  ))}
+                        <span className="text-black">
+                          {item.uraian}
+                          {item.ukuran ? ` · ${item.ukuran}` : ""}
+                          {" · "}
+                          {qty} × {formatCurrency(harga)}
+                          {" = "}
+                          <span className="font-medium tabular-nums">
+                            {formatCurrency(subtotal)}
+                          </span>
+                        </span>
+                        <button
+                          type="button"
+                          className="text-rose-700 hover:underline"
+                          onClick={() => removeItem(item.id)}
+                        >
+                          Hapus
+                        </button>
+                      </li>
+                    );
+                  })}
                 </ul>
+                {po.items.length > 0 ? (
+                  <p className="mt-2 text-right text-sm font-semibold tabular-nums text-black">
+                    Total PO{" "}
+                    {formatCurrency(
+                      po.items.reduce(
+                        (acc, it) =>
+                          acc +
+                          (Number(it.qty) || 0) * (Number(it.harga_satuan) || 0),
+                        0,
+                      ),
+                    )}
+                  </p>
+                ) : null}
 
                 <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
                   <label className="block text-xs font-medium sm:col-span-2">
@@ -458,8 +535,9 @@ export function PoBahanPanel({ penawaranId, initialList = [] }: Props) {
                   </label>
                   <div className="text-xs [&_label]:text-xs [&_input]:rounded-lg [&_input]:px-2 [&_input]:py-1.5">
                     <MoneyInput
-                      label="Harga satuan"
+                      label="Harga satuan *"
                       value={itemForm.harga}
+                      required
                       onChange={(v) =>
                         setItemForms((prev) => ({
                           ...prev,
@@ -467,6 +545,16 @@ export function PoBahanPanel({ penawaranId, initialList = [] }: Props) {
                         }))
                       }
                     />
+                    {Number(itemForm.qty || 0) > 0 &&
+                    parseNumberId(itemForm.harga) > 0 ? (
+                      <p className="mt-1 text-[11px] tabular-nums text-slate-600">
+                        Total baris{" "}
+                        {formatCurrency(
+                          Number(itemForm.qty || 0) *
+                            parseNumberId(itemForm.harga),
+                        )}
+                      </p>
+                    ) : null}
                   </div>
                 </div>
                 <button

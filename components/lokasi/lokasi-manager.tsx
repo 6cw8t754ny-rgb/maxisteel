@@ -12,7 +12,13 @@ import type {
 } from "@/lib/database.types";
 import { useProtectedAction } from "@/hooks/use-protected-action";
 import { useEditAuth } from "@/components/edit-auth/edit-auth-provider";
-import { formatCurrency } from "@/lib/format";
+import {
+  HARI_SEBELUM_ARSIP,
+  semuaAnakDiArsip,
+  statusArsipDariSelesai,
+  tanggalBayarTerakhirDari,
+} from "@/lib/arsip-proyek";
+import { formatCurrency, formatDate } from "@/lib/format";
 import {
   groupByPekerjaanId,
   hitungModalItem,
@@ -82,12 +88,17 @@ export function LokasiManager({
   const [loading, setLoading] = useState(initialRows.length === 0 && !initialError);
   const [error, setError] = useState<string | null>(initialError);
   const [success, setSuccess] = useState<string | null>(null);
+  const [tab, setTab] = useState<"aktif" | "arsip">("aktif");
+  const [arsipByLokasi, setArsipByLokasi] = useState<
+    Record<string, { diArsip: boolean; arsipPada: string | null }>
+  >({});
 
   const loadProgressForRows = useCallback(
     async (lokasiRows: Lokasi[]) => {
       if (lokasiRows.length === 0) {
         setProgressByLokasi({});
         setModalByLokasi({});
+        setArsipByLokasi({});
         return;
       }
 
@@ -106,18 +117,20 @@ export function LokasiManager({
                 progress: 0,
                 modalAktual: 0,
                 modalEstimasi: 0,
+                diArsip: false,
+                arsipPada: null as string | null,
               };
             }
 
             const penawaranIds = list.map((pn) => pn.id);
 
-            const [gabunganList, pekerjaanRes] = await Promise.all([
+            const [penawaranMeta, pekerjaanRes] = await Promise.all([
               Promise.all(
                 list.map(async (pn) => {
                   const [payRes, pkRes] = await Promise.all([
                     supabase
                       .from("pembayaran_penawaran")
-                      .select("jenis, jumlah")
+                      .select("jenis, jumlah, tanggal_bayar")
                       .eq("penawaran_id", pn.id),
                     supabase
                       .from("pekerjaan")
@@ -127,17 +140,23 @@ export function LokasiManager({
 
                   const pembayaran = (payRes.data ?? []) as Pick<
                     PembayaranPenawaran,
-                    "jenis" | "jumlah"
+                    "jenis" | "jumlah" | "tanggal_bayar"
                   >[];
                   const ringkasan = ringkasanKeuanganPenawaran(
                     pn,
                     pembayaran as PembayaranPenawaran[],
                   );
                   const pctPekerjaan = rataRataProgressPekerjaan(pkRes.data ?? []);
-                  return persentaseGabunganKeuanganPekerjaan(
+                  const pctGabungan = persentaseGabunganKeuanganPekerjaan(
                     ringkasan.pctTotalBayar,
                     pctPekerjaan,
                   );
+                  const arsip = statusArsipDariSelesai({
+                    pctGabungan,
+                    pelunasanLunas: ringkasan.pelunasanLunas,
+                    tanggalBayarTerakhir: tanggalBayarTerakhirDari(pembayaran),
+                  });
+                  return { pctGabungan, arsip };
                 }),
               ),
               supabase
@@ -145,6 +164,18 @@ export function LokasiManager({
                 .select("id")
                 .in("penawaran_id", penawaranIds),
             ]);
+
+            const gabunganList = penawaranMeta.map((m) => m.pctGabungan);
+            const diArsip = semuaAnakDiArsip(
+              penawaranMeta.map((m) => ({ diArsip: m.arsip.diArsip })),
+            );
+            const arsipDates = penawaranMeta
+              .map((m) => m.arsip.arsipPada)
+              .filter((d): d is string => Boolean(d));
+            const arsipPada =
+              arsipDates.length > 0
+                ? arsipDates.reduce((a, b) => (a > b ? a : b))
+                : null;
 
             const pekerjaanIds = (pekerjaanRes.data ?? []).map((p) => p.id as string);
             let modalAktual = 0;
@@ -190,6 +221,8 @@ export function LokasiManager({
               progress: rataRataPersentase(gabunganList),
               modalAktual,
               modalEstimasi,
+              diArsip,
+              arsipPada,
             };
           }),
         ),
@@ -203,6 +236,14 @@ export function LokasiManager({
           entries.map((e) => [
             e.id,
             { aktual: e.modalAktual, estimasi: e.modalEstimasi },
+          ]),
+        ),
+      );
+      setArsipByLokasi(
+        Object.fromEntries(
+          entries.map((e) => [
+            e.id,
+            { diArsip: e.diArsip, arsipPada: e.arsipPada },
           ]),
         ),
       );
@@ -398,6 +439,35 @@ export function LokasiManager({
         </section>
 
         <section className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setTab("aktif")}
+                className={`rounded-lg border px-3 py-1.5 text-xs font-medium ${
+                  tab === "aktif"
+                    ? "border-slate-900 bg-slate-200 text-black"
+                    : "bg-white text-slate-700"
+                }`}
+              >
+                Aktif
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab("arsip")}
+                className={`rounded-lg border px-3 py-1.5 text-xs font-medium ${
+                  tab === "arsip"
+                    ? "border-slate-900 bg-slate-200 text-black"
+                    : "bg-white text-slate-700"
+                }`}
+              >
+                Arsip
+              </button>
+            </div>
+            <p className="text-[11px] text-slate-500">
+              Semua penawaran 100%+lunas → arsip setelah {HARI_SEBELUM_ARSIP} hari
+            </p>
+          </div>
           {loading ? (
             <div className="rounded-2xl border bg-white p-6 shadow-sm">
               <p className="text-sm text-black">Memuat...</p>
@@ -409,9 +479,15 @@ export function LokasiManager({
               </p>
             </div>
           ) : (
-            rows.map((row) => {
+            rows
+              .filter((row) => {
+                const diArsip = arsipByLokasi[row.id]?.diArsip ?? false;
+                return tab === "arsip" ? diArsip : !diArsip;
+              })
+              .map((row) => {
               const pct = progressByLokasi[row.id] ?? 0;
               const modal = modalByLokasi[row.id] ?? { aktual: 0, estimasi: 0 };
+              const arsip = arsipByLokasi[row.id];
               return (
                 <article
                   key={row.id}
@@ -421,6 +497,11 @@ export function LokasiManager({
                     <div className="min-w-0">
                       <h2 className="truncate text-lg font-semibold text-black">
                         {row.alamat}
+                        {arsip?.diArsip ? (
+                          <span className="ml-2 text-xs font-normal text-slate-500">
+                            Arsip
+                          </span>
+                        ) : null}
                       </h2>
                       {!authLoading && showModal ? (
                         <p className="mt-1 text-xs text-slate-600">
@@ -433,6 +514,11 @@ export function LokasiManager({
                           <span className="font-semibold tabular-nums text-black">
                             {formatCurrency(modal.estimasi)}
                           </span>
+                        </p>
+                      ) : null}
+                      {!arsip?.diArsip && arsip?.arsipPada && pct >= 100 ? (
+                        <p className="mt-1 text-xs text-amber-700">
+                          Masuk arsip mulai {formatDate(arsip.arsipPada)}
                         </p>
                       ) : null}
                     </div>
@@ -475,6 +561,18 @@ export function LokasiManager({
               );
             })
           )}
+          {!loading &&
+          rows.length > 0 &&
+          rows.filter((row) => {
+            const diArsip = arsipByLokasi[row.id]?.diArsip ?? false;
+            return tab === "arsip" ? diArsip : !diArsip;
+          }).length === 0 ? (
+            <div className="rounded-2xl border border-dashed bg-white p-6 text-center text-sm text-slate-600">
+              {tab === "arsip"
+                ? "Belum ada alamat di arsip."
+                : "Tidak ada alamat aktif (semua sudah di arsip)."}
+            </div>
+          ) : null}
         </section>
       </div>
     </div>

@@ -3,7 +3,7 @@
 import Link from "next/link";
 
 import { OwnerSecret } from "@/components/edit-auth/owner-secret";
-import type { OmsetBulananRow } from "@/lib/finance";
+import type { OmsetBulananRow, PiutangKontraktorRow } from "@/lib/finance";
 import { formatCurrency, formatDate } from "@/lib/format";
 
 export type DashboardModalRow = {
@@ -22,6 +22,7 @@ export type DashboardRekapPenawaran = {
   nama: string;
   tanggal: string;
   alamat: string;
+  kontraktorId: string;
   kontraktorNama: string;
   nilaiTotal: number;
   terbayar: number;
@@ -39,6 +40,8 @@ type Props = {
   uangMasuk: number;
   uangKeluar: number;
   pribadiTerpakai: number;
+  totalPiutang: number;
+  piutangPerKontraktor: PiutangKontraktorRow[];
   totalEstimasi: number;
   totalAktual: number;
   totalSelisih: number;
@@ -52,6 +55,8 @@ export function OwnerDashboardFinance({
   uangMasuk,
   uangKeluar,
   pribadiTerpakai,
+  totalPiutang,
+  piutangPerKontraktor,
   totalEstimasi,
   totalAktual,
   totalSelisih,
@@ -73,7 +78,8 @@ export function OwnerDashboardFinance({
             <h2 className="text-lg font-semibold text-black">Ringkasan Kas</h2>
             <p className="mt-1 text-sm text-slate-600">
               Uang masuk = pembayaran klien · Uang keluar = modal aktual ·
-              Pribadi terpakai = max(0, keluar − masuk)
+              Pribadi terpakai = max(0, keluar − masuk) · Piutang = sisa tagihan
+              belum lunas
             </p>
           </div>
           <Link
@@ -84,7 +90,7 @@ export function OwnerDashboardFinance({
           </Link>
         </div>
 
-        <div className="mt-6 grid gap-4 sm:grid-cols-3">
+        <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <StatCard label="Uang masuk" value={formatCurrency(uangMasuk)} />
           <StatCard label="Uang keluar" value={formatCurrency(uangKeluar)} />
           <StatCard
@@ -92,6 +98,13 @@ export function OwnerDashboardFinance({
             value={formatCurrency(pribadiTerpakai)}
             valueClassName={
               pribadiTerpakai > 0 ? "text-rose-700" : "text-green-700"
+            }
+          />
+          <StatCard
+            label="Total piutang"
+            value={formatCurrency(totalPiutang)}
+            valueClassName={
+              totalPiutang > 0 ? "text-amber-700" : "text-green-700"
             }
           />
         </div>
@@ -109,6 +122,76 @@ export function OwnerDashboardFinance({
             · {omsetBulanIni.jumlahPenawaran} penawaran
           </p>
         ) : null}
+      </section>
+
+      <section className="mb-8 rounded-2xl border bg-white p-6 shadow-sm">
+        <h2 className="text-lg font-semibold text-black">
+          Piutang per kontraktor
+        </h2>
+        <p className="mt-1 text-sm text-slate-600">
+          Jumlah sisa tagihan (nilai kontrak − pembayaran) yang masih belum
+          lunas, digabung per kontraktor.
+        </p>
+        <div className="mt-6 overflow-x-auto">
+          {piutangPerKontraktor.length === 0 ? (
+            <p className="text-sm text-slate-600">
+              Tidak ada piutang. Semua penawaran sudah lunas atau belum ada sisa.
+            </p>
+          ) : (
+            <table className="w-full min-w-[480px] border-collapse text-left text-sm">
+              <thead>
+                <tr className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">
+                  <th className="px-3 py-2 font-medium">Kontraktor</th>
+                  <th className="px-3 py-2 font-medium text-right">
+                    Penawaran (sisa)
+                  </th>
+                  <th className="px-3 py-2 font-medium text-right">Piutang</th>
+                </tr>
+              </thead>
+              <tbody>
+                {piutangPerKontraktor.map((row) => (
+                  <tr
+                    key={row.kontraktorId}
+                    className="border-b border-slate-100"
+                  >
+                    <td className="px-3 py-3 font-medium text-black">
+                      {row.kontraktorId !== "__unknown__" ? (
+                        <Link
+                          href={`/kontraktor/${row.kontraktorId}`}
+                          className="hover:underline"
+                        >
+                          {row.kontraktorNama}
+                        </Link>
+                      ) : (
+                        row.kontraktorNama
+                      )}
+                    </td>
+                    <td className="px-3 py-3 text-right tabular-nums text-black">
+                      {row.jumlahPenawaran}
+                    </td>
+                    <td className="px-3 py-3 text-right font-medium tabular-nums text-amber-700">
+                      {formatCurrency(row.piutang)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr className="border-t border-slate-200">
+                  <td className="px-3 py-3 font-semibold text-black">Total</td>
+                  <td className="px-3 py-3 text-right tabular-nums text-black">
+                    {piutangPerKontraktor.reduce(
+                      (acc, r) => acc + r.jumlahPenawaran,
+                      0,
+                    )}
+                  </td>
+                  <td className="px-3 py-3 text-right font-semibold tabular-nums text-amber-700">
+                    {formatCurrency(totalPiutang)}
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
+          )}
+        </div>
       </section>
 
       <section className="mb-8 rounded-2xl border bg-white p-6 shadow-sm">

@@ -161,3 +161,50 @@ export function hariTerlambat(
   const diff = Math.floor((d2.getTime() - d1.getTime()) / 86_400_000);
   return Math.max(0, diff);
 }
+
+export type PiutangKontraktorRow = {
+  kontraktorId: string;
+  kontraktorNama: string;
+  /** Jumlah penawaran yang masih punya sisa tagihan. */
+  jumlahPenawaran: number;
+  piutang: number;
+};
+
+/** Σ sisa tagihan per kontraktor (hanya yang masih piutang > 0). */
+export function rekapPiutangPerKontraktor(
+  rows: {
+    kontraktorId: string;
+    kontraktorNama: string;
+    sisa: number;
+  }[],
+): PiutangKontraktorRow[] {
+  const map = new Map<
+    string,
+    { kontraktorNama: string; jumlahPenawaran: number; piutang: number }
+  >();
+
+  for (const row of rows) {
+    const sisa = Math.max(0, Number(row.sisa) || 0);
+    if (sisa <= 0) continue;
+    const id = row.kontraktorId || "__unknown__";
+    const prev = map.get(id) ?? {
+      kontraktorNama: row.kontraktorNama || "—",
+      jumlahPenawaran: 0,
+      piutang: 0,
+    };
+    map.set(id, {
+      kontraktorNama: prev.kontraktorNama || row.kontraktorNama || "—",
+      jumlahPenawaran: prev.jumlahPenawaran + 1,
+      piutang: prev.piutang + sisa,
+    });
+  }
+
+  return Array.from(map.entries())
+    .map(([kontraktorId, v]) => ({
+      kontraktorId,
+      kontraktorNama: v.kontraktorNama,
+      jumlahPenawaran: v.jumlahPenawaran,
+      piutang: v.piutang,
+    }))
+    .sort((a, b) => b.piutang - a.piutang || a.kontraktorNama.localeCompare(b.kontraktorNama));
+}

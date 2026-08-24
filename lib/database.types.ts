@@ -703,6 +703,7 @@ export type Database = {
           status: Database["public"]["Enums"]["status_biaya_bahan"];
           tanggal_beli: string | null;
           keterangan: string;
+          dari_gudang: boolean;
           created_at: string;
           updated_at: string;
           created_by: string | null;
@@ -719,6 +720,7 @@ export type Database = {
           status?: Database["public"]["Enums"]["status_biaya_bahan"];
           tanggal_beli?: string | null;
           keterangan?: string;
+          dari_gudang?: boolean;
           created_by?: string | null;
           updated_by?: string | null;
         };
@@ -731,6 +733,7 @@ export type Database = {
           status?: Database["public"]["Enums"]["status_biaya_bahan"];
           tanggal_beli?: string | null;
           keterangan?: string;
+          dari_gudang?: boolean;
           updated_by?: string | null;
         };
         Relationships: [];
@@ -767,6 +770,89 @@ export type Database = {
         };
         Relationships: [];
       };
+      bahan_master: {
+        Row: {
+          id: string;
+          nama: string;
+          ukuran: string;
+          satuan: string;
+          stok_min: number;
+          harga_acuan: number;
+          aktif: boolean;
+          keterangan: string;
+          created_at: string;
+          updated_at: string;
+          created_by: string | null;
+          updated_by: string | null;
+        };
+        Insert: {
+          id?: string;
+          nama: string;
+          ukuran?: string;
+          satuan?: string;
+          stok_min?: number;
+          harga_acuan?: number;
+          aktif?: boolean;
+          keterangan?: string;
+          created_by?: string | null;
+          updated_by?: string | null;
+        };
+        Update: {
+          nama?: string;
+          ukuran?: string;
+          satuan?: string;
+          stok_min?: number;
+          harga_acuan?: number;
+          aktif?: boolean;
+          keterangan?: string;
+          updated_by?: string | null;
+        };
+        Relationships: [];
+      };
+      stok_mutasi: {
+        Row: {
+          id: string;
+          bahan_id: string;
+          jenis: Database["public"]["Enums"]["jenis_stok_mutasi"];
+          qty: number;
+          tanggal: string;
+          keterangan: string;
+          sumber: Database["public"]["Enums"]["sumber_stok_mutasi"];
+          harga_satuan: number;
+          po_bahan_id: string | null;
+          po_bahan_item_id: string | null;
+          biaya_bahan_id: string | null;
+          created_at: string;
+          created_by: string | null;
+        };
+        Insert: {
+          id?: string;
+          bahan_id: string;
+          jenis: Database["public"]["Enums"]["jenis_stok_mutasi"];
+          qty: number;
+          tanggal?: string;
+          keterangan?: string;
+          sumber?: Database["public"]["Enums"]["sumber_stok_mutasi"];
+          harga_satuan?: number;
+          po_bahan_id?: string | null;
+          po_bahan_item_id?: string | null;
+          biaya_bahan_id?: string | null;
+          created_by?: string | null;
+        };
+        Update: {
+          bahan_id?: string;
+          jenis?: Database["public"]["Enums"]["jenis_stok_mutasi"];
+          qty?: number;
+          tanggal?: string;
+          keterangan?: string;
+          sumber?: Database["public"]["Enums"]["sumber_stok_mutasi"];
+          harga_satuan?: number;
+          po_bahan_id?: string | null;
+          po_bahan_item_id?: string | null;
+          biaya_bahan_id?: string | null;
+        };
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: Record<string, never>;
@@ -798,6 +884,8 @@ export type Database = {
       jenis_invoice_penawaran: "utama" | "cicilan" | "pelunasan";
       jenis_tim_tukang: "las" | "finishing";
       app_user_role: "pimpinan" | "supervisor" | "admin" | "drafter";
+      jenis_stok_mutasi: "masuk" | "keluar";
+      sumber_stok_mutasi: "awal" | "po" | "aktual" | "manual";
     };
     CompositeTypes: Record<string, never>;
   };
@@ -821,3 +909,7 @@ export type TimTukang = Database["public"]["Tables"]["tim_tukang"]["Row"];
 export type BiayaBahanPekerjaan = Database["public"]["Tables"]["biaya_bahan_pekerjaan"]["Row"];
 export type OngkosTukangPekerjaan = Database["public"]["Tables"]["ongkos_tukang_pekerjaan"]["Row"];
 export type StatusBiayaBahan = Database["public"]["Enums"]["status_biaya_bahan"];
+export type BahanMaster = Database["public"]["Tables"]["bahan_master"]["Row"];
+export type StokMutasi = Database["public"]["Tables"]["stok_mutasi"]["Row"];
+export type JenisStokMutasi = Database["public"]["Enums"]["jenis_stok_mutasi"];
+export type SumberStokMutasi = Database["public"]["Enums"]["sumber_stok_mutasi"];

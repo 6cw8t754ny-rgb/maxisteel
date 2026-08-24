@@ -12,10 +12,12 @@ import type {
 } from "@/lib/database.types";
 import { formatCurrency, formatQty, parseQty, todayLocalISO } from "@/lib/format";
 import { hitungModalItem } from "@/lib/modal";
+import { syncAktualStokKeluar, cekStokUntukKeluar } from "@/lib/stok-sync";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 type Props = {
   pekerjaanId: string;
+  pekerjaanNama?: string;
   bahan: BiayaBahanPekerjaan[];
   ongkos: OngkosTukangPekerjaan[];
   onChange: () => void;
@@ -101,6 +103,7 @@ function ColPasteBox({ label, value, placeholder, onChange }: ColPasteBoxProps) 
 
 export function ModalPekerjaanPanel({
   pekerjaanId,
+  pekerjaanNama,
   bahan,
   ongkos,
   onChange,
@@ -108,7 +111,7 @@ export function ModalPekerjaanPanel({
 }: Props) {
   const supabase = useMemo(() => createSupabaseBrowserClient(), []);
   const runProtected = useProtectedAction();
-  const { auditInsert, auditUpdate, canEdit, canDelete } = useEditAuth();
+  const { auditInsert, auditUpdate, canEdit, canDelete, user } = useEditAuth();
   const [open, setOpen] = useState(false);
 
   // —— Edit item yang sudah tersimpan ——
@@ -122,6 +125,7 @@ export function ModalPekerjaanPanel({
     status: "rencana" as StatusBiayaBahan,
     tanggal_beli: "",
     keterangan: "",
+    dari_gudang: false,
   });
   const [editingTukangId, setEditingTukangId] = useState<string | null>(null);
   const [editTukang, setEditTukang] = useState({
@@ -134,6 +138,7 @@ export function ModalPekerjaanPanel({
   // —— Tambah bahan (per kolom) ——
   const [bahanStatus, setBahanStatus] = useState<StatusBiayaBahan>("rencana");
   const [bahanTanggalBeli, setBahanTanggalBeli] = useState(todayLocalISO());
+  const [bahanDariGudang, setBahanDariGudang] = useState(false);
   const [bahanBusy, setBahanBusy] = useState(false);
   const [colBahanNama, setColBahanNama] = useState("");
   const [colBahanQty, setColBahanQty] = useState("");
@@ -188,6 +193,7 @@ export function ModalPekerjaanPanel({
       status: row.status,
       tanggal_beli: row.tanggal_beli ?? "",
       keterangan: row.keterangan ?? "",
+      dari_gudang: Boolean(row.dari_gudang),
     });
     setOpen(true);
   }
@@ -225,11 +231,28 @@ export function ModalPekerjaanPanel({
     const satuan = /^\d+[.,]?\d*$/.test(satuanRaw) ? "pcs" : satuanRaw;
 
     runProtected(async () => {
+      const dariGudang =
+        editBahan.status === "dibeli" ? Boolean(editBahan.dari_gudang) : false;
+      const qty = parseQty(editBahan.qty);
+
+      if (dariGudang) {
+        const cek = await cekStokUntukKeluar(
+          supabase,
+          nama,
+          qty,
+          editingBahanId,
+        );
+        if (!cek.ok) {
+          onError?.(cek.error);
+          return;
+        }
+      }
+
       const { error: err } = await supabase
         .from("biaya_bahan_pekerjaan")
         .update({
           nama_barang: nama,
-          qty: parseQty(editBahan.qty),
+          qty,
           satuan,
           harga_rencana: hargaRencana,
           harga_beli: hargaBeli,
@@ -239,6 +262,7 @@ export function ModalPekerjaanPanel({
               ? editBahan.tanggal_beli
               : null,
           keterangan: editBahan.keterangan.trim(),
+          dari_gudang: dariGudang,
           ...auditUpdate(),
         })
         .eq("id", editingBahanId);
@@ -246,6 +270,32 @@ export function ModalPekerjaanPanel({
         onError?.(err.message);
         return;
       }
+
+      const sync = await syncAktualStokKeluar(
+        supabase,
+        {
+          id: editingBahanId,
+          nama_barang: nama,
+          qty,
+          status: editBahan.status,
+          dari_gudang: dariGudang,
+          tanggal_beli:
+            editBahan.status === "dibeli" && editBahan.tanggal_beli
+              ? editBahan.tanggal_beli
+              : null,
+          keterangan: editBahan.keterangan.trim(),
+        },
+        {
+          createdBy: user?.id ?? null,
+          labelProyek: pekerjaanNama || undefined,
+        },
+      );
+      if (!sync.ok) {
+        onError?.(sync.error);
+        onChange();
+        return;
+      }
+
       onError?.(null);
       setEditingBahanId(null);
       onChange();
@@ -321,6 +371,22 @@ export function ModalPekerjaanPanel({
     try {
       const tanggal =
         bahanStatus === "dibeli" ? bahanTanggalBeli || todayLocalISO() : null;
+      const dariGudang = bahanStatus === "dibeli" && bahanDariGudang;
+
+      if (dariGudang) {
+        for (const row of siap) {
+          const cek = await cekStokUntukKeluar(
+            supabase,
+            row.nama_barang,
+            row.qty,
+          );
+          if (!cek.ok) {
+            onError?.(cek.error);
+            return;
+          }
+        }
+      }
+
       const payload = siap.map((row) => {
         const hargaRencana =
           bahanStatus === "rencana" ? row.harga : row.harga > 0 ? row.harga : 0;
@@ -335,16 +401,54 @@ export function ModalPekerjaanPanel({
           status: bahanStatus,
           tanggal_beli: tanggal,
           keterangan: "",
+          dari_gudang: dariGudang,
           ...auditInsert(),
         };
       });
-      const { error: err } = await supabase
+      const { data, error: err } = await supabase
         .from("biaya_bahan_pekerjaan")
-        .insert(payload);
+        .insert(payload)
+        .select("*");
       if (err) {
         onError?.(err.message);
         return;
       }
+
+      if (dariGudang) {
+        const inserted = (data ?? []) as BiayaBahanPekerjaan[];
+        const gagal: string[] = [];
+        for (const row of inserted) {
+          const sync = await syncAktualStokKeluar(
+            supabase,
+            {
+              id: row.id,
+              nama_barang: row.nama_barang,
+              qty: Number(row.qty) || 0,
+              status: row.status,
+              dari_gudang: true,
+              tanggal_beli: row.tanggal_beli,
+              keterangan: row.keterangan || "",
+            },
+            {
+              createdBy: user?.id ?? null,
+              labelProyek: pekerjaanNama || undefined,
+            },
+          );
+          if (!sync.ok) {
+            await supabase
+              .from("biaya_bahan_pekerjaan")
+              .update({ dari_gudang: false, ...auditUpdate() })
+              .eq("id", row.id);
+            gagal.push(`${row.nama_barang}: ${sync.error}`);
+          }
+        }
+        if (gagal.length > 0) {
+          onError?.(
+            `Sebagian tersimpan sebagai beli langsung (stok gagal):\n${gagal.slice(0, 5).join("\n")}`,
+          );
+        }
+      }
+
       setColBahanNama("");
       setColBahanQty("");
       setColBahanSatuan("");
@@ -462,7 +566,7 @@ export function ModalPekerjaanPanel({
           ? `Bahan · ${formatQty(row.qty)} ${row.satuan} · ${formatCurrency(Number(row.qty) * Number(row.harga_rencana))}`
           : `Bahan · ${formatQty(row.qty)} ${row.satuan} · ${formatCurrency(Number(row.qty) * Number(row.harga_beli))}${
               row.tanggal_beli ? ` · ${row.tanggal_beli}` : ""
-            }`,
+            }${row.dari_gudang ? " · dari gudang" : ""}`,
       allowEdit: canEdit(row),
       allowRemove: canDelete,
       onEdit: () => startEditBahan(row),
@@ -620,6 +724,23 @@ export function ModalPekerjaanPanel({
                       }
                     />
                   </label>
+                  <label className="flex items-start gap-2 text-xs font-medium text-black sm:col-span-2">
+                    <input
+                      type="checkbox"
+                      className="mt-0.5"
+                      checked={editBahan.dari_gudang}
+                      onChange={(e) =>
+                        setEditBahan({
+                          ...editBahan,
+                          dari_gudang: e.target.checked,
+                        })
+                      }
+                    />
+                    <span>
+                      Ambil dari gudang (potong stok). Default mati = beli
+                      langsung ke proyek.
+                    </span>
+                  </label>
                 </>
               )}
               <div className="flex flex-wrap gap-2 sm:col-span-2">
@@ -714,9 +835,11 @@ export function ModalPekerjaanPanel({
                   <select
                     className="mt-1 w-full rounded-lg border px-2 py-1.5 text-sm"
                     value={bahanStatus}
-                    onChange={(e) =>
-                      setBahanStatus(e.target.value as StatusBiayaBahan)
-                    }
+                    onChange={(e) => {
+                      const next = e.target.value as StatusBiayaBahan;
+                      setBahanStatus(next);
+                      if (next !== "dibeli") setBahanDariGudang(false);
+                    }}
                   >
                     <option value="rencana">RAB</option>
                     <option value="dibeli">Aktual</option>
@@ -734,6 +857,20 @@ export function ModalPekerjaanPanel({
                   </label>
                 ) : null}
               </div>
+              {bahanStatus === "dibeli" ? (
+                <label className="flex items-start gap-2 text-xs font-medium text-black">
+                  <input
+                    type="checkbox"
+                    className="mt-0.5"
+                    checked={bahanDariGudang}
+                    onChange={(e) => setBahanDariGudang(e.target.checked)}
+                  />
+                  <span>
+                    Ambil dari gudang (potong stok). Nama harus sama dengan
+                    katalog /stok. Default mati = beli langsung.
+                  </span>
+                </label>
+              ) : null}
 
               <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-3">
                 <p className="text-xs font-medium text-black">Tempel per kolom</p>
