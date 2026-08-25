@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { InvoicePenawaranBlocks } from "@/components/modal/invoice-penawaran-blocks";
-import { PoBahanPanel } from "@/components/modal/po-bahan-panel";
 import { PenawaranDokumenRingkas } from "@/components/penawaran/penawaran-dokumen-ringkas";
 import { SuratJalanPanel } from "@/components/penawaran/surat-jalan-panel";
 import { AuthorHint } from "@/components/auth/author-hint";
@@ -529,8 +528,6 @@ export function PenawaranKeuanganPanel({
         initialList={initialSuratJalan}
         initialPekerjaan={initialPekerjaan}
       />
-
-      <PoBahanPanel penawaranId={penawaranId} />
     </div>
   );
 }

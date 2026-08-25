@@ -161,7 +161,14 @@ export function DokumenList({ initialRows }: Props) {
                   <p>{row.dicetak ? "Cetak ✓" : "Cetak —"}</p>
                 </td>
                 <td className="px-3 py-3 text-right">
-                  {row.lokasiId ? (
+                  {row.jenis === "po_bahan" ? (
+                    <Link
+                      href="/stok"
+                      className="rounded-lg border border-slate-900 bg-slate-200 px-3 py-1.5 text-xs font-medium text-black hover:bg-slate-300"
+                    >
+                      Buka Stok
+                    </Link>
+                  ) : row.lokasiId ? (
                     <Link
                       href={`/modal/proyek/${row.lokasiId}`}
                       className="rounded-lg border border-slate-900 bg-slate-200 px-3 py-1.5 text-xs font-medium text-black hover:bg-slate-300"

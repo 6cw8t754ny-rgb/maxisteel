@@ -44,7 +44,7 @@ export default async function DokumenPage() {
       supabase
         .from("po_bahan")
         .select(
-          "id, penawaran_id, nomor, tanggal, status, supplier, pdf_dibuat_at, dicetak_at",
+          "id, nomor, tanggal, status, supplier, pdf_dibuat_at, dicetak_at",
         )
         .order("tanggal", { ascending: false }),
       supabase.from("penawaran").select("id, lokasi_id, nomor, nama"),
@@ -128,7 +128,6 @@ export default async function DokumenPage() {
 
   if (!poRes.error || isMissingRelationError(poRes.error.message)) {
     for (const po of poRes.data ?? []) {
-      const c = ctx(po.penawaran_id);
       rows.push({
         id: po.id,
         jenis: "po_bahan",
@@ -136,8 +135,13 @@ export default async function DokumenPage() {
         tanggal: po.tanggal,
         status: po.status,
         statusLabel: labelStatusPoBahan(po.status),
-        detail: po.supplier?.trim() ? `Penerima: ${po.supplier}` : "—",
-        ...c,
+        detail: po.supplier?.trim() ? `Supplier: ${po.supplier}` : "—",
+        penawaranId: "",
+        penawaranNomor: "Stock Inventory",
+        penawaranNama: "",
+        lokasiId: "",
+        alamat: "Gudang",
+        kontraktorNama: "—",
         pdfDibuat: Boolean(po.pdf_dibuat_at),
         dicetak: Boolean(po.dicetak_at),
       });
@@ -167,7 +171,7 @@ export default async function DokumenPage() {
         {rows.length
           ? ` · Invoice ${rows.filter((r) => r.jenis === "invoice").length}, Surat Jalan ${rows.filter((r) => r.jenis === "surat_jalan").length}, PO ${rows.filter((r) => r.jenis === "po_bahan").length}`
           : ""}
-        . Tombol Buka Modal untuk kelola / cetak di proyek terkait.
+        . Tombol Buka Modal untuk invoice/SJ; PO Bahan kelola di Stock Inventory.
       </p>
     </AppShell>
   );

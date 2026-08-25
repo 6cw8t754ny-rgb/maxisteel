@@ -175,6 +175,14 @@ export function canManageStok(role: AppUserRole): boolean {
   return canManageInvoice(role);
 }
 
+/**
+ * Aktifkan mode wajib gudang (sekali pakai) — hanya Pimpinan & Asisten.
+ * Admin/drafter tidak.
+ */
+export function canActivateStokWajibGudang(role: AppUserRole): boolean {
+  return role === "pimpinan" || role === "supervisor";
+}
+
 export function localDateISO(d = new Date()): string {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, "0");

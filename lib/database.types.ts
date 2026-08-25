@@ -258,6 +258,30 @@ export type Database = {
         };
         Relationships: [];
       };
+      pengaturan_sistem: {
+        Row: {
+          id: number;
+          stok_wajib_gudang: boolean;
+          stok_wajib_gudang_at: string | null;
+          stok_wajib_gudang_by: string | null;
+          updated_at: string;
+        };
+        Insert: {
+          id?: number;
+          stok_wajib_gudang?: boolean;
+          stok_wajib_gudang_at?: string | null;
+          stok_wajib_gudang_by?: string | null;
+          updated_at?: string;
+        };
+        Update: {
+          id?: number;
+          stok_wajib_gudang?: boolean;
+          stok_wajib_gudang_at?: string | null;
+          stok_wajib_gudang_by?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
       surat_jalan: {
         Row: {
           id: string;
@@ -329,7 +353,6 @@ export type Database = {
       po_bahan: {
         Row: {
           id: string;
-          penawaran_id: string;
           nomor: string;
           tanggal: string;
           supplier: string;
@@ -344,7 +367,6 @@ export type Database = {
         };
         Insert: {
           id?: string;
-          penawaran_id: string;
           nomor?: string;
           tanggal?: string;
           supplier?: string;
@@ -809,6 +831,26 @@ export type Database = {
         };
         Relationships: [];
       };
+      bahan_alias: {
+        Row: {
+          id: string;
+          bahan_id: string;
+          alias: string;
+          created_at: string;
+          created_by: string | null;
+        };
+        Insert: {
+          id?: string;
+          bahan_id: string;
+          alias: string;
+          created_by?: string | null;
+        };
+        Update: {
+          bahan_id?: string;
+          alias?: string;
+        };
+        Relationships: [];
+      };
       stok_mutasi: {
         Row: {
           id: string;
@@ -900,6 +942,7 @@ export type InvoicePenawaran = Database["public"]["Tables"]["invoice_penawaran"]
 export type JenisInvoicePenawaran =
   Database["public"]["Enums"]["jenis_invoice_penawaran"];
 export type PengaturanDokumen = Database["public"]["Tables"]["pengaturan_dokumen"]["Row"];
+export type PengaturanSistem = Database["public"]["Tables"]["pengaturan_sistem"]["Row"];
 export type SuratJalan = Database["public"]["Tables"]["surat_jalan"]["Row"];
 export type SuratJalanItem = Database["public"]["Tables"]["surat_jalan_item"]["Row"];
 export type PoBahan = Database["public"]["Tables"]["po_bahan"]["Row"];
@@ -910,6 +953,7 @@ export type BiayaBahanPekerjaan = Database["public"]["Tables"]["biaya_bahan_peke
 export type OngkosTukangPekerjaan = Database["public"]["Tables"]["ongkos_tukang_pekerjaan"]["Row"];
 export type StatusBiayaBahan = Database["public"]["Enums"]["status_biaya_bahan"];
 export type BahanMaster = Database["public"]["Tables"]["bahan_master"]["Row"];
+export type BahanAlias = Database["public"]["Tables"]["bahan_alias"]["Row"];
 export type StokMutasi = Database["public"]["Tables"]["stok_mutasi"]["Row"];
 export type JenisStokMutasi = Database["public"]["Enums"]["jenis_stok_mutasi"];
 export type SumberStokMutasi = Database["public"]["Enums"]["sumber_stok_mutasi"];

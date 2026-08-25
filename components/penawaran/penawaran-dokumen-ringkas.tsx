@@ -10,7 +10,6 @@ import {
 import { formatCurrency, formatDate } from "@/lib/format";
 import {
   labelJenisInvoice,
-  labelStatusPoBahan,
   labelStatusSuratJalan,
   nomorUrutCicilanInvoice,
 } from "@/lib/penawaran";
@@ -42,7 +41,7 @@ export function PenawaranDokumenRingkas({
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const [invRes, sjRes, poRes] = await Promise.all([
+    const [invRes, sjRes] = await Promise.all([
       supabase
         .from("invoice_penawaran")
         .select("id, nomor, tanggal, status, jenis, nilai, created_at, pdf_dibuat_at, dicetak_at")
@@ -51,11 +50,6 @@ export function PenawaranDokumenRingkas({
       supabase
         .from("surat_jalan")
         .select("id, nomor, tanggal, status, penerima, pdf_dibuat_at, dicetak_at")
-        .eq("penawaran_id", penawaranId)
-        .order("tanggal", { ascending: false }),
-      supabase
-        .from("po_bahan")
-        .select("id, nomor, tanggal, status, supplier, pdf_dibuat_at, dicetak_at")
         .eq("penawaran_id", penawaranId)
         .order("tanggal", { ascending: false }),
     ]);
@@ -98,21 +92,6 @@ export function PenawaranDokumenRingkas({
       });
     }
 
-    if (!poRes.error) {
-      for (const po of poRes.data ?? []) {
-        next.push({
-          id: po.id,
-          jenis: "po_bahan",
-          nomor: po.nomor,
-          tanggal: po.tanggal,
-          statusLabel: labelStatusPoBahan(po.status),
-          detail: po.supplier?.trim() ? `Penerima: ${po.supplier}` : "—",
-          pdfDibuat: Boolean(po.pdf_dibuat_at),
-          dicetak: Boolean(po.dicetak_at),
-        });
-      }
-    }
-
     next.sort((a, b) => {
       if (a.tanggal === b.tanggal) return b.nomor.localeCompare(a.nomor);
       return b.tanggal.localeCompare(a.tanggal);
@@ -136,11 +115,6 @@ export function PenawaranDokumenRingkas({
         { event: "*", schema: "public", table: "surat_jalan" },
         load,
       )
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "po_bahan" },
-        load,
-      )
       .subscribe();
     return () => {
       supabase.removeChannel(ch);
@@ -150,7 +124,6 @@ export function PenawaranDokumenRingkas({
   const counts = {
     invoice: rows.filter((r) => r.jenis === "invoice").length,
     sj: rows.filter((r) => r.jenis === "surat_jalan").length,
-    po: rows.filter((r) => r.jenis === "po_bahan").length,
   };
 
   return (
@@ -165,8 +138,9 @@ export function PenawaranDokumenRingkas({
             Dokumen penawaran ini
           </h3>
           <p className="mt-1 text-xs text-slate-600">
-            Invoice {counts.invoice} · Surat Jalan {counts.sj} · PO Bahan{" "}
-            {counts.po}
+            Invoice {counts.invoice} · Surat Jalan {counts.sj}
+            {" · "}
+            PO Bahan di menu Stock Inventory
           </p>
         </div>
       </div>

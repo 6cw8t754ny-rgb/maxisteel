@@ -1,9 +1,10 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { MoneyInput } from "@/components/ui/money-input";
 import { useEditAuth } from "@/components/edit-auth/edit-auth-provider";
+import { BahanNamaCombobox } from "@/components/stok/bahan-nama-combobox";
 import { useProtectedAction } from "@/hooks/use-protected-action";
 import type {
   BiayaBahanPekerjaan,
@@ -12,7 +13,12 @@ import type {
 } from "@/lib/database.types";
 import { formatCurrency, formatQty, parseQty, todayLocalISO } from "@/lib/format";
 import { hitungModalItem } from "@/lib/modal";
-import { syncAktualStokKeluar, cekStokUntukKeluar } from "@/lib/stok-sync";
+import {
+  resolveHargaAktualBatch,
+  resolveHargaAktualDariStok,
+  syncAktualStokKeluar,
+} from "@/lib/stok-sync";
+import { loadStokWajibGudang } from "@/lib/stok-mode";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 type Props = {
@@ -83,20 +89,35 @@ type ColPasteBoxProps = {
   label: string;
   value: string;
   placeholder: string;
-  onChange: (v: string) => void;
+  onChange?: (v: string) => void;
+  readOnly?: boolean;
+  hint?: string;
 };
 
-function ColPasteBox({ label, value, placeholder, onChange }: ColPasteBoxProps) {
+function ColPasteBox({
+  label,
+  value,
+  placeholder,
+  onChange,
+  readOnly,
+  hint,
+}: ColPasteBoxProps) {
   return (
     <div className="rounded-lg border border-slate-200 bg-white p-2">
       <p className="text-[11px] font-medium text-black">{label}</p>
       <textarea
-        className="mt-1 w-full rounded border border-slate-200 px-1.5 py-1 font-mono text-[11px] leading-4 text-black"
+        className={`mt-1 w-full rounded border border-slate-200 px-1.5 py-1 font-mono text-[11px] leading-4 text-black ${
+          readOnly ? "bg-slate-50 text-slate-700" : ""
+        }`}
         rows={6}
         placeholder={placeholder}
         value={value}
-        onChange={(e) => onChange(e.target.value)}
+        readOnly={readOnly}
+        onChange={(e) => onChange?.(e.target.value)}
       />
+      {hint ? (
+        <p className="mt-1 text-[10px] leading-snug text-slate-500">{hint}</p>
+      ) : null}
     </div>
   );
 }
@@ -127,6 +148,7 @@ export function ModalPekerjaanPanel({
     keterangan: "",
     dari_gudang: false,
   });
+  const [editHargaStokHint, setEditHargaStokHint] = useState<string | null>(null);
   const [editingTukangId, setEditingTukangId] = useState<string | null>(null);
   const [editTukang, setEditTukang] = useState({
     uraian: "",
@@ -138,12 +160,16 @@ export function ModalPekerjaanPanel({
   // —— Tambah bahan (per kolom) ——
   const [bahanStatus, setBahanStatus] = useState<StatusBiayaBahan>("rencana");
   const [bahanTanggalBeli, setBahanTanggalBeli] = useState(todayLocalISO());
+  /** Default mati = isi harga manual (transisi). Nyala = potong stok FIFO. */
   const [bahanDariGudang, setBahanDariGudang] = useState(false);
+  /** Setelah tombol sekali-pakai di /stok: wajib dari gudang. */
+  const [stokWajibGudang, setStokWajibGudang] = useState(false);
   const [bahanBusy, setBahanBusy] = useState(false);
   const [colBahanNama, setColBahanNama] = useState("");
   const [colBahanQty, setColBahanQty] = useState("");
   const [colBahanSatuan, setColBahanSatuan] = useState("");
   const [colBahanHarga, setColBahanHarga] = useState("");
+  const [colHargaStokHint, setColHargaStokHint] = useState<string | null>(null);
 
   // —— Tambah ongkos (per kolom) ——
   const [ongkosStatus, setOngkosStatus] = useState<StatusBiayaBahan>("rencana");
@@ -152,6 +178,23 @@ export function ModalPekerjaanPanel({
   const [colOngkosJumlah, setColOngkosJumlah] = useState("");
 
   const ringkasan = useMemo(() => hitungModalItem(bahan, ongkos), [bahan, ongkos]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const s = await loadStokWajibGudang(supabase);
+        if (cancelled) return;
+        setStokWajibGudang(s.aktif);
+        if (s.aktif) setBahanDariGudang(true);
+      } catch {
+        /* tabel belum ada / error jaringan — biarkan mode transisi */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [supabase]);
 
   const bahanRab = useMemo(
     () => bahan.filter((row) => row.status === "rencana"),
@@ -184,6 +227,7 @@ export function ModalPekerjaanPanel({
   function startEditBahan(row: BiayaBahanPekerjaan) {
     setEditingTukangId(null);
     setEditingBahanId(row.id);
+    const dariGudang = stokWajibGudang || Boolean(row.dari_gudang);
     setEditBahan({
       nama_barang: row.nama_barang,
       qty: formatQty(row.qty ?? 0),
@@ -193,8 +237,13 @@ export function ModalPekerjaanPanel({
       status: row.status,
       tanggal_beli: row.tanggal_beli ?? "",
       keterangan: row.keterangan ?? "",
-      dari_gudang: Boolean(row.dari_gudang),
+      dari_gudang: dariGudang,
     });
+    setEditHargaStokHint(
+      row.status === "dibeli" && dariGudang
+        ? "Harga dari stock inventory (FIFO) — terkunci"
+        : null,
+    );
     setOpen(true);
   }
 
@@ -210,6 +259,115 @@ export function ModalPekerjaanPanel({
     setOpen(true);
   }
 
+  // Preview harga FIFO saat edit Aktual + dari gudang
+  useEffect(() => {
+    const dariGudang = stokWajibGudang || editBahan.dari_gudang;
+    if (!editingBahanId || editBahan.status !== "dibeli" || !dariGudang) {
+      if (!dariGudang) setEditHargaStokHint(null);
+      return;
+    }
+    const nama = editBahan.nama_barang.trim();
+    const qty = parseQty(editBahan.qty);
+    if (!nama || qty <= 0) {
+      setEditHargaStokHint("Isi nama + qty → harga dari stok");
+      return;
+    }
+    let cancelled = false;
+    const t = window.setTimeout(() => {
+      void (async () => {
+        const r = await resolveHargaAktualDariStok(
+          supabase,
+          nama,
+          qty,
+          editingBahanId,
+        );
+        if (cancelled) return;
+        if (!r.ok) {
+          setEditHargaStokHint(r.error);
+          setEditBahan((prev) =>
+            (stokWajibGudang || prev.dari_gudang) && prev.status === "dibeli"
+              ? { ...prev, harga_beli: "" }
+              : prev,
+          );
+          return;
+        }
+        setEditBahan((prev) =>
+          (stokWajibGudang || prev.dari_gudang) && prev.status === "dibeli"
+            ? {
+                ...prev,
+                harga_beli: String(r.hargaSatuan),
+                satuan: prev.satuan.trim()
+                  ? prev.satuan
+                  : r.bahan.satuan || "pcs",
+              }
+            : prev,
+        );
+        setEditHargaStokHint(
+          `Dari stok · tersedia ${formatQty(r.tersedia)} · FIFO terkunci`,
+        );
+      })();
+    }, 350);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(t);
+    };
+  }, [
+    editingBahanId,
+    editBahan.status,
+    editBahan.dari_gudang,
+    editBahan.nama_barang,
+    editBahan.qty,
+    stokWajibGudang,
+    supabase,
+  ]);
+
+  // Preview harga FIFO di kolom paste saat Aktual + dari gudang
+  useEffect(() => {
+    const dariGudang = stokWajibGudang || bahanDariGudang;
+    if (bahanStatus !== "dibeli" || !dariGudang) {
+      setColHargaStokHint(null);
+      return;
+    }
+    const names = parseExcelColumnPaste(colBahanNama);
+    const qtys = parseExcelColumnPaste(colBahanQty);
+    const n = Math.max(names.length, qtys.length);
+    const siap: { nama_barang: string; qty: number }[] = [];
+    for (let i = 0; i < n; i++) {
+      const nama = (names[i] || "").trim();
+      if (!nama) continue;
+      siap.push({ nama_barang: nama, qty: parseQty(qtys[i] || "1") });
+    }
+    if (siap.length === 0) {
+      setColBahanHarga("");
+      setColHargaStokHint("Tempel nama + qty → harga FIFO otomatis");
+      return;
+    }
+    let cancelled = false;
+    const t = window.setTimeout(() => {
+      void (async () => {
+        const r = await resolveHargaAktualBatch(supabase, siap);
+        if (cancelled) return;
+        if (!r.ok) {
+          setColBahanHarga("");
+          setColHargaStokHint(r.error);
+          return;
+        }
+        setColBahanHarga(r.items.map((it) => String(it.hargaSatuan)).join("\n"));
+        const satuans = parseExcelColumnPaste(colBahanSatuan);
+        if (satuans.length === 0) {
+          setColBahanSatuan(r.items.map((it) => it.satuanMaster).join("\n"));
+        }
+        setColHargaStokHint(
+          "Harga dari stock inventory (FIFO) — terkunci, tidak perlu tempel",
+        );
+      })();
+    }, 400);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(t);
+    };
+  }, [bahanStatus, bahanDariGudang, stokWajibGudang, colBahanNama, colBahanQty, supabase]);
+
   async function saveEditBahan(e: React.FormEvent) {
     e.preventDefault();
     if (!editingBahanId) return;
@@ -221,31 +379,33 @@ export function ModalPekerjaanPanel({
     const nama = editBahan.nama_barang.trim();
     if (!nama) return;
 
-    const hargaBeli =
-      editBahan.status === "dibeli" ? Number(editBahan.harga_beli) || 0 : 0;
-    let hargaRencana = Number(editBahan.harga_rencana) || 0;
-    if (editBahan.status === "dibeli" && hargaRencana <= 0 && hargaBeli > 0) {
-      hargaRencana = hargaBeli;
-    }
     const satuanRaw = editBahan.satuan.trim() || "pcs";
     const satuan = /^\d+[.,]?\d*$/.test(satuanRaw) ? "pcs" : satuanRaw;
+    const qty = parseQty(editBahan.qty);
+    const dariGudang =
+      editBahan.status === "dibeli" &&
+      (stokWajibGudang || Boolean(editBahan.dari_gudang));
 
     runProtected(async () => {
-      const dariGudang =
-        editBahan.status === "dibeli" ? Boolean(editBahan.dari_gudang) : false;
-      const qty = parseQty(editBahan.qty);
+      let hargaBeli =
+        editBahan.status === "dibeli" ? Number(editBahan.harga_beli) || 0 : 0;
+      let hargaRencana = Number(editBahan.harga_rencana) || 0;
 
-      if (dariGudang) {
-        const cek = await cekStokUntukKeluar(
+      if (editBahan.status === "dibeli" && dariGudang) {
+        const harga = await resolveHargaAktualDariStok(
           supabase,
           nama,
           qty,
           editingBahanId,
         );
-        if (!cek.ok) {
-          onError?.(cek.error);
+        if (!harga.ok) {
+          onError?.(harga.error);
           return;
         }
+        hargaBeli = harga.hargaSatuan;
+      }
+      if (editBahan.status === "dibeli" && hargaRencana <= 0 && hargaBeli > 0) {
+        hargaRencana = hargaBeli;
       }
 
       const { error: err } = await supabase
@@ -284,6 +444,7 @@ export function ModalPekerjaanPanel({
               ? editBahan.tanggal_beli
               : null,
           keterangan: editBahan.keterangan.trim(),
+          harga_beli: hargaBeli,
         },
         {
           createdBy: user?.id ?? null,
@@ -371,26 +532,36 @@ export function ModalPekerjaanPanel({
     try {
       const tanggal =
         bahanStatus === "dibeli" ? bahanTanggalBeli || todayLocalISO() : null;
-      const dariGudang = bahanStatus === "dibeli" && bahanDariGudang;
+      const dariGudang =
+        bahanStatus === "dibeli" && (stokWajibGudang || bahanDariGudang);
 
+      let hargaByIndex: number[] | null = null;
       if (dariGudang) {
-        for (const row of siap) {
-          const cek = await cekStokUntukKeluar(
-            supabase,
-            row.nama_barang,
-            row.qty,
-          );
-          if (!cek.ok) {
-            onError?.(cek.error);
-            return;
+        const resolved = await resolveHargaAktualBatch(
+          supabase,
+          siap.map((r) => ({ nama_barang: r.nama_barang, qty: r.qty })),
+        );
+        if (!resolved.ok) {
+          onError?.(resolved.error);
+          return;
+        }
+        hargaByIndex = resolved.items.map((it) => it.hargaSatuan);
+        for (let i = 0; i < siap.length; i++) {
+          const masterSat = resolved.items[i]?.satuanMaster;
+          if (masterSat && (!(satuans[i] || "").trim())) {
+            siap[i]!.satuan = masterSat;
           }
         }
       }
 
-      const payload = siap.map((row) => {
+      const payload = siap.map((row, i) => {
+        const harga =
+          dariGudang && hargaByIndex
+            ? hargaByIndex[i] ?? 0
+            : row.harga;
         const hargaRencana =
-          bahanStatus === "rencana" ? row.harga : row.harga > 0 ? row.harga : 0;
-        const hargaBeli = bahanStatus === "dibeli" ? row.harga : 0;
+          bahanStatus === "rencana" ? row.harga : harga > 0 ? harga : 0;
+        const hargaBeli = bahanStatus === "dibeli" ? harga : 0;
         return {
           pekerjaan_id: pekerjaanId,
           nama_barang: row.nama_barang,
@@ -428,6 +599,7 @@ export function ModalPekerjaanPanel({
               dari_gudang: true,
               tanggal_beli: row.tanggal_beli,
               keterangan: row.keterangan || "",
+              harga_beli: Number(row.harga_beli) || 0,
             },
             {
               createdBy: user?.id ?? null,
@@ -435,16 +607,13 @@ export function ModalPekerjaanPanel({
             },
           );
           if (!sync.ok) {
-            await supabase
-              .from("biaya_bahan_pekerjaan")
-              .update({ dari_gudang: false, ...auditUpdate() })
-              .eq("id", row.id);
+            await supabase.from("biaya_bahan_pekerjaan").delete().eq("id", row.id);
             gagal.push(`${row.nama_barang}: ${sync.error}`);
           }
         }
         if (gagal.length > 0) {
           onError?.(
-            `Sebagian tersimpan sebagai beli langsung (stok gagal):\n${gagal.slice(0, 5).join("\n")}`,
+            `Gagal potong stok (baris dibatalkan):\n${gagal.slice(0, 5).join("\n")}`,
           );
         }
       }
@@ -453,6 +622,7 @@ export function ModalPekerjaanPanel({
       setColBahanQty("");
       setColBahanSatuan("");
       setColBahanHarga("");
+      setColHargaStokHint(null);
       onChange();
     } catch (err) {
       onError?.(err instanceof Error ? err.message : "Gagal menyimpan bahan");
@@ -566,7 +736,7 @@ export function ModalPekerjaanPanel({
           ? `Bahan · ${formatQty(row.qty)} ${row.satuan} · ${formatCurrency(Number(row.qty) * Number(row.harga_rencana))}`
           : `Bahan · ${formatQty(row.qty)} ${row.satuan} · ${formatCurrency(Number(row.qty) * Number(row.harga_beli))}${
               row.tanggal_beli ? ` · ${row.tanggal_beli}` : ""
-            }${row.dari_gudang ? " · dari gudang" : ""}`,
+            }${row.dari_gudang ? " · dari gudang" : " · manual"}`,
       allowEdit: canEdit(row),
       allowRemove: canDelete,
       onEdit: () => startEditBahan(row),
@@ -595,7 +765,9 @@ export function ModalPekerjaanPanel({
             {formatCurrency(ringkasan.modal_estimasi)}
           </p>
           <p className="mt-0.5 text-[11px] text-slate-500">
-            Modal ≠ harga jual. RAB / Aktual = bahan + ongkos sesuai opsi masing-masing
+            {stokWajibGudang
+              ? "Mode wajib gudang aktif: Aktual bahan harus dari stock inventory (FIFO)."
+              : "Masa transisi: Aktual boleh isi harga manual (tanpa PO). Centang “Ambil dari gudang” jika stok sudah siap. Tombol sekali-pakai ada di /stok."}
           </p>
         </div>
         <button
@@ -637,17 +809,25 @@ export function ModalPekerjaanPanel({
               <p className="text-sm font-semibold text-black sm:col-span-2">
                 Edit bahan tersimpan
               </p>
-              <label className="block text-xs font-medium text-black sm:col-span-2">
-                Nama barang
-                <input
+              <div className="sm:col-span-2">
+                <BahanNamaCombobox
+                  label="Nama barang"
                   required
-                  className="mt-1 w-full rounded-lg border px-2 py-1.5 text-sm"
                   value={editBahan.nama_barang}
-                  onChange={(e) =>
-                    setEditBahan({ ...editBahan, nama_barang: e.target.value })
+                  onChange={(v, selected) =>
+                    setEditBahan({
+                      ...editBahan,
+                      nama_barang: v,
+                      ...(selected
+                        ? {
+                            satuan: selected.satuan || editBahan.satuan,
+                          }
+                        : {}),
+                    })
                   }
+                  hint="Ketik lalu pilih dari daftar. Jika belum ada, pilih “Jadikan master baru”."
                 />
-              </label>
+              </div>
               <label className="block text-xs font-medium text-black">
                 Qty
                 <input
@@ -703,15 +883,28 @@ export function ModalPekerjaanPanel({
                 </div>
               ) : (
                 <>
-                  <MoneyInput
-                    label="Harga aktual"
-                    value={editBahan.harga_beli}
-                    onChange={(v) =>
-                      setEditBahan({ ...editBahan, harga_beli: v })
-                    }
-                  />
+                  <div>
+                    <MoneyInput
+                      label={
+                        stokWajibGudang || editBahan.dari_gudang
+                          ? "Harga aktual (dari stok)"
+                          : "Harga aktual"
+                      }
+                      value={editBahan.harga_beli}
+                      onChange={(v) =>
+                        setEditBahan({ ...editBahan, harga_beli: v })
+                      }
+                      disabled={stokWajibGudang || editBahan.dari_gudang}
+                    />
+                    {(stokWajibGudang || editBahan.dari_gudang) &&
+                    editHargaStokHint ? (
+                      <p className="mt-1 text-[11px] text-slate-600">
+                        {editHargaStokHint}
+                      </p>
+                    ) : null}
+                  </div>
                   <label className="block text-xs font-medium text-black">
-                    Tanggal beli
+                    Tanggal
                     <input
                       type="date"
                       className="mt-1 w-full rounded-lg border px-2 py-1.5 text-sm"
@@ -724,23 +917,29 @@ export function ModalPekerjaanPanel({
                       }
                     />
                   </label>
-                  <label className="flex items-start gap-2 text-xs font-medium text-black sm:col-span-2">
-                    <input
-                      type="checkbox"
-                      className="mt-0.5"
-                      checked={editBahan.dari_gudang}
-                      onChange={(e) =>
-                        setEditBahan({
-                          ...editBahan,
-                          dari_gudang: e.target.checked,
-                        })
-                      }
-                    />
-                    <span>
-                      Ambil dari gudang (potong stok). Default mati = beli
-                      langsung ke proyek.
-                    </span>
-                  </label>
+                  {!stokWajibGudang ? (
+                    <label className="flex items-start gap-2 text-xs font-medium text-black sm:col-span-2">
+                      <input
+                        type="checkbox"
+                        className="mt-0.5"
+                        checked={editBahan.dari_gudang}
+                        onChange={(e) =>
+                          setEditBahan({
+                            ...editBahan,
+                            dari_gudang: e.target.checked,
+                          })
+                        }
+                      />
+                      <span>
+                        Ambil dari gudang (potong stok + harga FIFO terkunci).
+                        Default mati = isi harga manual (transisi, tanpa PO).
+                      </span>
+                    </label>
+                  ) : (
+                    <p className="text-[11px] text-slate-600 sm:col-span-2">
+                      Mode wajib gudang: baris Aktual selalu potong stok.
+                    </p>
+                  )}
                 </>
               )}
               <div className="flex flex-wrap gap-2 sm:col-span-2">
@@ -824,8 +1023,9 @@ export function ModalPekerjaanPanel({
             <div>
               <h4 className="text-sm font-semibold text-black">Tambah bahan</h4>
               <p className="mt-0.5 text-[11px] text-slate-500">
-                Copy satu kolom dari Excel → tempel di kotak yang sesuai → Simpan
-                semua. Qty boleh pecahan (1/2, 1/4, 0.5).
+                {stokWajibGudang
+                  ? "Aktual: nama harus cocok katalog /stok; harga FIFO otomatis terkunci."
+                  : "Default Aktual = harga manual (transisi). Centang “Ambil dari gudang” jika stok siap. Tombol wajib gudang sekali-pakai di halaman /stok."}
               </p>
             </div>
             <form className="space-y-3" onSubmit={(e) => void saveBahanMulti(e)}>
@@ -838,7 +1038,12 @@ export function ModalPekerjaanPanel({
                     onChange={(e) => {
                       const next = e.target.value as StatusBiayaBahan;
                       setBahanStatus(next);
-                      if (next !== "dibeli") setBahanDariGudang(false);
+                      if (next !== "dibeli") {
+                        if (!stokWajibGudang) setBahanDariGudang(false);
+                        setColHargaStokHint(null);
+                      } else if (stokWajibGudang) {
+                        setBahanDariGudang(true);
+                      }
                     }}
                   >
                     <option value="rencana">RAB</option>
@@ -847,7 +1052,7 @@ export function ModalPekerjaanPanel({
                 </label>
                 {bahanStatus === "dibeli" ? (
                   <label className="block text-xs font-medium text-black">
-                    Tanggal beli
+                    Tanggal
                     <input
                       type="date"
                       className="mt-1 w-full rounded-lg border px-2 py-1.5 text-sm"
@@ -857,19 +1062,36 @@ export function ModalPekerjaanPanel({
                   </label>
                 ) : null}
               </div>
-              {bahanStatus === "dibeli" ? (
-                <label className="flex items-start gap-2 text-xs font-medium text-black">
+              {bahanStatus === "dibeli" && !stokWajibGudang ? (
+                <label className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50/80 px-3 py-2 text-xs font-medium text-black">
                   <input
                     type="checkbox"
                     className="mt-0.5"
                     checked={bahanDariGudang}
-                    onChange={(e) => setBahanDariGudang(e.target.checked)}
+                    onChange={(e) => {
+                      setBahanDariGudang(e.target.checked);
+                      if (!e.target.checked) {
+                        setColHargaStokHint(null);
+                      } else {
+                        setColBahanHarga("");
+                      }
+                    }}
                   />
                   <span>
-                    Ambil dari gudang (potong stok). Nama harus sama dengan
-                    katalog /stok. Default mati = beli langsung.
+                    Ambil dari gudang — potong stok + harga FIFO terkunci. Nama
+                    harus cocok katalog /stok.{" "}
+                    <span className="font-normal text-slate-600">
+                      Matikan (default) = tempel nama, qty, satuan, harga
+                      manual tanpa PO (masa transisi).
+                    </span>
                   </span>
                 </label>
+              ) : null}
+              {bahanStatus === "dibeli" && stokWajibGudang ? (
+                <p className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-[11px] text-slate-700">
+                  Mode wajib gudang aktif. Nama harus cocok katalog /stok.
+                  Harga dari FIFO — terkunci.
+                </p>
               ) : null}
 
               <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-3">
@@ -878,8 +1100,9 @@ export function ModalPekerjaanPanel({
                   <ColPasteBox
                     label="Nama barang"
                     value={colBahanNama}
-                    placeholder={"Besi hollow\nPlat 2mm\nBaut M10"}
+                    placeholder={"Besi hollow\nhollow 4x4\nBaut M10"}
                     onChange={setColBahanNama}
+                    hint="Boleh alias — akan cocok ke nama resmi katalog."
                   />
                   <ColPasteBox
                     label="Qty (boleh 1/2, 1/4)"
@@ -893,14 +1116,28 @@ export function ModalPekerjaanPanel({
                     placeholder={"batang\nlembar\npcs"}
                     onChange={setColBahanSatuan}
                   />
-                  <ColPasteBox
-                    label={
-                      bahanStatus === "dibeli" ? "Harga aktual" : "Harga RAB"
-                    }
-                    value={colBahanHarga}
-                    placeholder={"85000\n120000\n500"}
-                    onChange={setColBahanHarga}
-                  />
+                  {bahanStatus === "dibeli" &&
+                  (stokWajibGudang || bahanDariGudang) ? (
+                    <ColPasteBox
+                      label="Harga aktual (stok)"
+                      value={colBahanHarga}
+                      placeholder={"otomatis…"}
+                      readOnly
+                      hint={
+                        colHargaStokHint ||
+                        "Otomatis dari FIFO stok — terkunci"
+                      }
+                    />
+                  ) : (
+                    <ColPasteBox
+                      label={
+                        bahanStatus === "dibeli" ? "Harga aktual" : "Harga RAB"
+                      }
+                      value={colBahanHarga}
+                      placeholder={"85000\n120000\n500"}
+                      onChange={setColBahanHarga}
+                    />
+                  )}
                 </div>
               </div>
 
@@ -924,6 +1161,7 @@ export function ModalPekerjaanPanel({
                     setColBahanQty("");
                     setColBahanSatuan("");
                     setColBahanHarga("");
+                    setColHargaStokHint(null);
                   }}
                   className="rounded-lg border px-3 py-1.5 text-xs disabled:opacity-50"
                 >

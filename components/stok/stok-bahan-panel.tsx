@@ -4,9 +4,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { useEditAuth } from "@/components/edit-auth/edit-auth-provider";
 import { useProtectedAction } from "@/hooks/use-protected-action";
-import type { BahanMaster, StokMutasi } from "@/lib/database.types";
+import type { BahanAlias, BahanMaster, StokMutasi } from "@/lib/database.types";
 import {
-  keyBahanNamaUkuran,
   parseExcelColumnPaste,
 } from "@/lib/excel-paste";
 import {
@@ -14,6 +13,7 @@ import {
   formatDate,
   formatQty,
   parseQty,
+  todayLocalISO,
 } from "@/lib/format";
 import {
   bangunKartuStok,
@@ -27,8 +27,12 @@ import {
 import {
   labelSumberMutasi,
   listPoItemBelumTerpetakan,
+  simpanStokAwalBatch,
 } from "@/lib/stok-sync";
+import { loadStokWajibGudang } from "@/lib/stok-mode";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+import { StokWajibGudangButton } from "@/components/stok/stok-wajib-gudang-button";
+import { PoBahanPanel } from "@/components/stok/po-bahan-panel";
 
 type Props = {
   initialBahan: BahanMaster[];
@@ -74,22 +78,28 @@ function ColPasteBox({
 export function StokBahanPanel({ initialBahan, initialMutasi }: Props) {
   const supabase = useMemo(() => createSupabaseBrowserClient(), []);
   const runProtected = useProtectedAction();
-  const { canManageStok, auditInsert, auditUpdate } = useEditAuth();
+  const { canManageStok, auditUpdate, user } = useEditAuth();
 
   const [bahan, setBahan] = useState<BahanMaster[]>(initialBahan);
   const [mutasi, setMutasi] = useState<StokMutasi[]>(initialMutasi);
+  const [aliases, setAliases] = useState<
+    Pick<BahanAlias, "id" | "bahan_id" | "alias">[]
+  >([]);
   const [unmatchedPo, setUnmatchedPo] = useState<UnmatchedPo[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [okMsg, setOkMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [cari, setCari] = useState("");
-  const [filterStatus, setFilterStatus] = useState<
-    "semua" | "menipis" | "habis"
-  >("semua");
+  const [stokWajibGudang, setStokWajibGudang] = useState(false);
 
-  const [colNama, setColNama] = useState("");
-  const [colUkuran, setColUkuran] = useState("");
-  const [colSatuan, setColSatuan] = useState("");
-  const [colStokMin, setColStokMin] = useState("");
+  // —— Stok awal (tanpa PO) ——
+  const [awalNama, setAwalNama] = useState("");
+  const [awalUkuran, setAwalUkuran] = useState("");
+  const [awalQty, setAwalQty] = useState("");
+  const [awalHarga, setAwalHarga] = useState("");
+  const [awalSatuan, setAwalSatuan] = useState("pcs");
+  const [awalTanggal, setAwalTanggal] = useState(todayLocalISO());
+  const [awalBusy, setAwalBusy] = useState(false);
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editForm, setEditForm] = useState({
@@ -98,9 +108,10 @@ export function StokBahanPanel({ initialBahan, initialMutasi }: Props) {
     satuan: "pcs",
     stok_min: "0",
   });
+  const [aliasDraft, setAliasDraft] = useState("");
 
   const load = useCallback(async () => {
-    const [bRes, mRes] = await Promise.all([
+    const [bRes, mRes, aRes] = await Promise.all([
       supabase
         .from("bahan_master")
         .select("*")
@@ -111,6 +122,7 @@ export function StokBahanPanel({ initialBahan, initialMutasi }: Props) {
         .order("tanggal", { ascending: false })
         .order("created_at", { ascending: false })
         .limit(500),
+      supabase.from("bahan_alias").select("id, bahan_id, alias"),
     ]);
     if (bRes.error) {
       setError(bRes.error.message);
@@ -122,12 +134,38 @@ export function StokBahanPanel({ initialBahan, initialMutasi }: Props) {
     }
     setBahan((bRes.data ?? []) as BahanMaster[]);
     setMutasi((mRes.data ?? []) as StokMutasi[]);
+    if (aRes.error) {
+      if (!/does not exist|schema cache/i.test(aRes.error.message)) {
+        setError(aRes.error.message);
+        return;
+      }
+      setAliases([]);
+    } else {
+      setAliases(
+        (aRes.data ?? []) as Pick<BahanAlias, "id" | "bahan_id" | "alias">[],
+      );
+    }
     try {
       setUnmatchedPo(await listPoItemBelumTerpetakan(supabase));
     } catch {
       setUnmatchedPo([]);
     }
     setError(null);
+  }, [supabase]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const s = await loadStokWajibGudang(supabase);
+        if (!cancelled) setStokWajibGudang(s.aktif);
+      } catch {
+        /* ignore */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [supabase]);
 
   useEffect(() => {
@@ -143,6 +181,11 @@ export function StokBahanPanel({ initialBahan, initialMutasi }: Props) {
         { event: "*", schema: "public", table: "stok_mutasi" },
         () => void load(),
       )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "bahan_alias" },
+        () => void load(),
+      )
       .subscribe();
     return () => {
       void supabase.removeChannel(ch);
@@ -153,21 +196,21 @@ export function StokBahanPanel({ initialBahan, initialMutasi }: Props) {
     () => bangunKartuStok(bahan, mutasi),
     [bahan, mutasi],
   );
-  const ringkas = useMemo(() => ringkasStok(kartuSemua), [kartuSemua]);
+  const nilaiTotal = useMemo(
+    () => ringkasStok(kartuSemua).nilaiTotal,
+    [kartuSemua],
+  );
 
   const kartu = useMemo(() => {
     const q = cari.trim().toLowerCase();
-    return kartuSemua.filter((k) => {
-      if (filterStatus === "menipis" && k.status !== "menipis") return false;
-      if (filterStatus === "habis" && k.status !== "habis") return false;
-      if (!q) return true;
-      return (
+    if (!q) return kartuSemua;
+    return kartuSemua.filter(
+      (k) =>
         k.bahan.nama.toLowerCase().includes(q) ||
         k.bahan.ukuran.toLowerCase().includes(q) ||
-        k.bahan.satuan.toLowerCase().includes(q)
-      );
-    });
-  }, [kartuSemua, cari, filterStatus]);
+        k.bahan.satuan.toLowerCase().includes(q),
+    );
+  }, [kartuSemua, cari]);
 
   const mutasiTampil = useMemo(() => {
     const map = Object.fromEntries(bahan.map((b) => [b.id, b]));
@@ -177,99 +220,6 @@ export function StokBahanPanel({ initialBahan, initialMutasi }: Props) {
     }));
   }, [mutasi, bahan]);
 
-  const bahanByKey = useMemo(() => {
-    const map = new Map<string, BahanMaster>();
-    for (const b of bahan) {
-      if (!b.aktif) continue;
-      map.set(keyBahanNamaUkuran(b.nama, b.ukuran || ""), b);
-    }
-    return map;
-  }, [bahan]);
-
-  async function simpanMasterMulti(e: React.FormEvent) {
-    e.preventDefault();
-    if (!canManageStok) {
-      setError("Hanya Pimpinan/Asisten yang boleh menambah bahan.");
-      return;
-    }
-    const names = parseExcelColumnPaste(colNama);
-    const ukurans = parseExcelColumnPaste(colUkuran);
-    const satuans = parseExcelColumnPaste(colSatuan);
-    const mins = parseExcelColumnPaste(colStokMin);
-    const n = Math.max(
-      names.length,
-      ukurans.length,
-      satuans.length,
-      mins.length,
-    );
-
-    const siap: {
-      nama: string;
-      ukuran: string;
-      satuan: string;
-      stok_min: number;
-    }[] = [];
-    const seen = new Set<string>();
-
-    for (let i = 0; i < n; i++) {
-      const nama = (names[i] || "").trim();
-      if (!nama) continue;
-      const ukuran = (ukurans[i] || "").trim();
-      const satuanRaw = (satuans[i] || "pcs").trim() || "pcs";
-      const satuan = /^\d+[.,]?\d*$/.test(satuanRaw) ? "pcs" : satuanRaw;
-      const key = keyBahanNamaUkuran(nama, ukuran);
-      if (seen.has(key)) {
-        setError(`Duplikat di daftar: "${nama}"${ukuran ? ` · ${ukuran}` : ""}`);
-        return;
-      }
-      seen.add(key);
-      if (bahanByKey.has(key)) {
-        setError(
-          `Sudah ada di katalog: "${nama}"${ukuran ? ` · ${ukuran}` : ""}`,
-        );
-        return;
-      }
-      siap.push({
-        nama,
-        ukuran,
-        satuan,
-        stok_min: Math.max(0, parseQty(mins[i] || "0")),
-      });
-    }
-
-    if (siap.length === 0) {
-      setError("Tempel minimal kolom Nama, lalu simpan.");
-      return;
-    }
-
-    setBusy(true);
-    setError(null);
-    try {
-      const audit = auditInsert();
-      const { error: err } = await supabase.from("bahan_master").insert(
-        siap.map((row) => ({
-          nama: row.nama,
-          ukuran: row.ukuran,
-          satuan: row.satuan,
-          stok_min: row.stok_min,
-          harga_acuan: 0,
-          ...audit,
-        })),
-      );
-      if (err) {
-        setError(err.message);
-        return;
-      }
-      setColNama("");
-      setColUkuran("");
-      setColSatuan("");
-      setColStokMin("");
-      await load();
-    } finally {
-      setBusy(false);
-    }
-  }
-
   function mulaiEdit(row: BahanMaster) {
     setEditingId(row.id);
     setEditForm({
@@ -278,6 +228,61 @@ export function StokBahanPanel({ initialBahan, initialMutasi }: Props) {
       satuan: row.satuan || "pcs",
       stok_min: formatQty(row.stok_min),
     });
+    setAliasDraft("");
+  }
+
+  const aliasesEdit = useMemo(
+    () =>
+      editingId
+        ? aliases.filter((a) => a.bahan_id === editingId)
+        : [],
+    [aliases, editingId],
+  );
+
+  async function tambahAlias() {
+    if (!canManageStok || !editingId) return;
+    const alias = aliasDraft.trim();
+    if (!alias) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const { error: err } = await supabase.from("bahan_alias").insert({
+        bahan_id: editingId,
+        alias,
+        created_by: user?.id ?? null,
+      });
+      if (err) {
+        setError(
+          /duplicate|unique/i.test(err.message)
+            ? `Alias "${alias}" sudah dipakai bahan lain.`
+            : err.message,
+        );
+        return;
+      }
+      setAliasDraft("");
+      await load();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function hapusAlias(id: string) {
+    if (!canManageStok) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const { error: err } = await supabase
+        .from("bahan_alias")
+        .delete()
+        .eq("id", id);
+      if (err) {
+        setError(err.message);
+        return;
+      }
+      await load();
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function simpanEdit(e: React.FormEvent) {
@@ -333,6 +338,89 @@ export function StokBahanPanel({ initialBahan, initialMutasi }: Props) {
     }
   }
 
+  function parseHargaKolom(raw: string): number {
+    const digits = String(raw || "").replace(/[^\d]/g, "");
+    if (!digits) return 0;
+    return Number(digits.replace(/^0+(?=\d)/, "")) || 0;
+  }
+
+  async function simpanStokAwal(e: React.FormEvent) {
+    e.preventDefault();
+    if (!canManageStok) {
+      setError("Hanya Pimpinan/Asisten yang boleh mengisi stok awal.");
+      return;
+    }
+    if (stokWajibGudang) {
+      setError(
+        "Mode wajib gudang sudah aktif — stok masuk hanya lewat PO diterima.",
+      );
+      return;
+    }
+
+    const names = parseExcelColumnPaste(awalNama);
+    const ukurans = parseExcelColumnPaste(awalUkuran);
+    const qtys = parseExcelColumnPaste(awalQty);
+    const hargas = parseExcelColumnPaste(awalHarga);
+    const n = Math.max(
+      names.length,
+      ukurans.length,
+      qtys.length,
+      hargas.length,
+    );
+
+    const rows: {
+      nama: string;
+      ukuran: string;
+      qty: number;
+      harga: number;
+    }[] = [];
+    for (let i = 0; i < n; i++) {
+      const nama = (names[i] || "").trim();
+      if (!nama) continue;
+      rows.push({
+        nama,
+        ukuran: (ukurans[i] || "").trim(),
+        qty: parseQty(qtys[i] || "0"),
+        harga: parseHargaKolom(hargas[i] || ""),
+      });
+    }
+
+    if (rows.length === 0) {
+      setError("Tempel minimal kolom Nama + Qty, lalu simpan stok awal.");
+      return;
+    }
+
+    setAwalBusy(true);
+    setError(null);
+    setOkMsg(null);
+    try {
+      const result = await simpanStokAwalBatch(supabase, rows, {
+        tanggal: awalTanggal || todayLocalISO(),
+        satuanDefault: awalSatuan.trim() || "pcs",
+        createdBy: user?.id ?? null,
+      });
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      setAwalNama("");
+      setAwalUkuran("");
+      setAwalQty("");
+      setAwalHarga("");
+      setOkMsg(
+        `Stok awal tersimpan: ${result.mutasi} mutasi masuk` +
+          (result.createdMaster > 0
+            ? ` · ${result.createdMaster} bahan baru di katalog`
+            : ""),
+      );
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Gagal simpan stok awal");
+    } finally {
+      setAwalBusy(false);
+    }
+  }
+
   function statusClass(status: StokKartu["status"]) {
     if (status === "habis") return "text-rose-700";
     if (status === "menipis") return "text-amber-700";
@@ -346,13 +434,129 @@ export function StokBahanPanel({ initialBahan, initialMutasi }: Props) {
           {error}
         </p>
       ) : null}
+      {okMsg ? (
+        <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-black">
+          {okMsg}
+        </p>
+      ) : null}
 
       <p className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
-        Nilai stok memakai harga beli aktual per batch (FIFO): keluar memotong
-        pembelian tertua dulu. Kolom harga = harga beli terakhir. Isi{" "}
-        <span className="font-medium text-black">harga satuan</span> di setiap
-        baris PO.
+        Bahan baru dibuat lewat <span className="font-medium text-black">PO</span>{" "}
+        (atau Stok awal saat transisi). Nilai stok = FIFO harga beli aktual.
       </p>
+
+      <StokWajibGudangButton
+        onActivated={(s) => setStokWajibGudang(s.aktif)}
+      />
+
+      <PoBahanPanel />
+
+      {canManageStok && !stokWajibGudang ? (
+        <section className="space-y-3 rounded-2xl border border-amber-200 bg-white p-5 shadow-sm">
+          <div>
+            <h2 className="font-semibold text-black">
+              Stok awal (masa transisi)
+            </h2>
+            <p className="mt-0.5 text-sm text-slate-600">
+              Isi sisa fisik gudang tanpa PO. Mutasi masuk bertanda{" "}
+              <span className="font-medium text-black">stok awal</span>. Nama
+              boleh alias (cocok ke katalog). Jika benar-benar baru, otomatis
+              dibuat.
+            </p>
+          </div>
+          <form
+            className="space-y-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              runProtected(() => void simpanStokAwal(e));
+            }}
+          >
+            <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-3">
+              <p className="text-xs font-medium text-black">Tempel per kolom</p>
+              <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                <ColPasteBox
+                  label="Nama *"
+                  value={awalNama}
+                  placeholder={"Besi hollow\nPlat 2mm\nBaut M10"}
+                  onChange={setAwalNama}
+                />
+                <ColPasteBox
+                  label="Ukuran"
+                  value={awalUkuran}
+                  placeholder={"40x40x2\n2mm\n"}
+                  onChange={setAwalUkuran}
+                />
+                <ColPasteBox
+                  label="Qty *"
+                  value={awalQty}
+                  placeholder={"120\n45\n500"}
+                  onChange={setAwalQty}
+                />
+                <ColPasteBox
+                  label="Harga satuan *"
+                  value={awalHarga}
+                  placeholder={"85000\n120000\n500"}
+                  onChange={setAwalHarga}
+                />
+              </div>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2 sm:max-w-lg">
+              <label className="block text-xs font-medium text-black">
+                Satuan (bahan baru)
+                <input
+                  className="mt-1 w-full rounded-lg border px-2 py-1.5 text-sm"
+                  value={awalSatuan}
+                  onChange={(e) => setAwalSatuan(e.target.value)}
+                  placeholder="pcs"
+                />
+              </label>
+              <label className="block text-xs font-medium text-black">
+                Tanggal
+                <input
+                  type="date"
+                  className="mt-1 w-full rounded-lg border px-2 py-1.5 text-sm"
+                  value={awalTanggal}
+                  onChange={(e) => setAwalTanggal(e.target.value)}
+                />
+              </label>
+            </div>
+            <p className="text-[11px] text-slate-500">
+              Setelah masa transisi selesai (tombol wajib gudang), pembelian
+              baru hanya lewat PO.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="submit"
+                disabled={awalBusy}
+                className="rounded-xl border border-slate-900 bg-slate-900 px-4 py-2 text-sm text-white disabled:opacity-50"
+              >
+                {awalBusy ? "Menyimpan…" : "Simpan stok awal"}
+              </button>
+              <button
+                type="button"
+                disabled={awalBusy}
+                className="rounded-xl border px-4 py-2 text-sm disabled:opacity-50"
+                onClick={() => {
+                  setAwalNama("");
+                  setAwalUkuran("");
+                  setAwalQty("");
+                  setAwalHarga("");
+                  setOkMsg(null);
+                }}
+              >
+                Reset
+              </button>
+            </div>
+          </form>
+        </section>
+      ) : null}
+
+      {canManageStok && stokWajibGudang ? (
+        <p className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
+          Mode wajib gudang aktif — form stok awal ditutup. Masuk stok hanya
+          lewat PO diterima.
+        </p>
+      ) : null}
 
       {unmatchedPo.length > 0 ? (
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-black">
@@ -368,28 +572,22 @@ export function StokBahanPanel({ initialBahan, initialMutasi }: Props) {
             ))}
           </ul>
           <p className="mt-2 text-xs text-slate-600">
-            Samakan nama (+ ukuran) di master, atau ubah uraian item PO lalu
-            set status diterima ulang.
+            Samakan nama (+ ukuran) di master, tambah alias, atau ubah uraian
+            item PO lalu set status diterima ulang.
           </p>
         </div>
       ) : null}
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <RingkasCard label="Jenis bahan" value={String(ringkas.jenis)} />
-        <RingkasCard
-          label="Stok menipis"
-          value={String(ringkas.menipis)}
-          warn={ringkas.menipis > 0}
-        />
-        <RingkasCard
-          label="Habis"
-          value={String(ringkas.habis)}
-          danger={ringkas.habis > 0}
-        />
-        <RingkasCard
-          label="Nilai stok (FIFO / harga aktual)"
-          value={labelNilaiStok(ringkas.nilaiTotal)}
-        />
+      <div className="rounded-2xl border bg-white px-5 py-4 shadow-sm">
+        <p className="text-xs font-medium text-slate-600">
+          Total nilai stok di gudang
+        </p>
+        <p className="mt-1 text-2xl font-semibold tabular-nums text-black">
+          {labelNilaiStok(nilaiTotal)}
+        </p>
+        <p className="mt-1 text-xs text-slate-500">
+          Nilai sisa bahan (FIFO / harga aktual PO &amp; stok awal).
+        </p>
       </div>
 
       <section className="space-y-3 rounded-2xl border bg-white p-5 shadow-sm">
@@ -397,29 +595,16 @@ export function StokBahanPanel({ initialBahan, initialMutasi }: Props) {
           <div>
             <h2 className="font-semibold text-black">Kartu stok</h2>
             <p className="mt-0.5 text-sm text-slate-600">
-              Saldo & nilai = batch masuk (harga PO aktual). Keluar potong batch
-              tertua (FIFO).
+              Saldo &amp; nilai = batch masuk (harga PO aktual). Keluar potong
+              batch tertua (FIFO).
             </p>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <input
-              className="rounded-xl border px-3 py-2 text-sm"
-              placeholder="Cari nama / ukuran…"
-              value={cari}
-              onChange={(e) => setCari(e.target.value)}
-            />
-            <select
-              className="rounded-xl border px-3 py-2 text-sm"
-              value={filterStatus}
-              onChange={(e) =>
-                setFilterStatus(e.target.value as typeof filterStatus)
-              }
-            >
-              <option value="semua">Semua</option>
-              <option value="menipis">Menipis</option>
-              <option value="habis">Habis</option>
-            </select>
-          </div>
+          <input
+            className="rounded-xl border px-3 py-2 text-sm"
+            placeholder="Cari nama / ukuran…"
+            value={cari}
+            onChange={(e) => setCari(e.target.value)}
+          />
         </div>
 
         <div className="overflow-x-auto rounded-xl border border-slate-100">
@@ -445,7 +630,7 @@ export function StokBahanPanel({ initialBahan, initialMutasi }: Props) {
                     colSpan={canManageStok ? 8 : 7}
                     className="px-3 py-8 text-center text-slate-500"
                   >
-                    Belum ada bahan. Tambah di form bawah.
+                    Belum ada bahan. Buat lewat PO atau Stok awal.
                   </td>
                 </tr>
               ) : null}
@@ -456,6 +641,20 @@ export function StokBahanPanel({ initialBahan, initialMutasi }: Props) {
                 >
                   <td className="px-3 py-2 font-medium text-black">
                     {k.bahan.nama}
+                    {aliases.some((a) => a.bahan_id === k.bahan.id) ? (
+                      <span className="mt-0.5 block text-[11px] font-normal text-slate-500">
+                        alias:{" "}
+                        {aliases
+                          .filter((a) => a.bahan_id === k.bahan.id)
+                          .map((a) => a.alias)
+                          .slice(0, 3)
+                          .join(", ")}
+                        {aliases.filter((a) => a.bahan_id === k.bahan.id)
+                          .length > 3
+                          ? "…"
+                          : ""}
+                      </span>
+                    ) : null}
                   </td>
                   <td className="px-3 py-2 text-black">
                     {k.bahan.ukuran || "—"}
@@ -559,6 +758,63 @@ export function StokBahanPanel({ initialBahan, initialMutasi }: Props) {
               }
             />
           </label>
+
+          <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-3 sm:col-span-2">
+            <p className="text-sm font-medium text-black">
+              Alias / sebutan lain
+            </p>
+            <p className="text-[11px] text-slate-500">
+              Contoh: nama resmi &quot;Besi hollow&quot; · ukuran 40x40 — alias{" "}
+              &quot;hollow 4x4&quot;, &quot;besi kotak 40&quot;. Saat ketik di
+              Modal, opsi daftar akan muncul.
+            </p>
+            {aliasesEdit.length > 0 ? (
+              <ul className="flex flex-wrap gap-2">
+                {aliasesEdit.map((a) => (
+                  <li
+                    key={a.id}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-xs text-black"
+                  >
+                    {a.alias}
+                    <button
+                      type="button"
+                      className="text-rose-700 hover:underline"
+                      onClick={() =>
+                        runProtected(() => void hapusAlias(a.id))
+                      }
+                    >
+                      hapus
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-xs text-slate-500">Belum ada alias.</p>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <input
+                className="min-w-[12rem] flex-1 rounded-lg border px-2 py-1.5 text-sm"
+                placeholder="Tambah alias…"
+                value={aliasDraft}
+                onChange={(e) => setAliasDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    runProtected(() => void tambahAlias());
+                  }
+                }}
+              />
+              <button
+                type="button"
+                disabled={busy || !aliasDraft.trim()}
+                className="rounded-lg border px-3 py-1.5 text-xs disabled:opacity-50"
+                onClick={() => runProtected(() => void tambahAlias())}
+              >
+                Tambah alias
+              </button>
+            </div>
+          </div>
+
           <div className="flex flex-wrap gap-2 sm:col-span-2">
             <button
               type="submit"
@@ -570,88 +826,16 @@ export function StokBahanPanel({ initialBahan, initialMutasi }: Props) {
             <button
               type="button"
               className="rounded-xl border px-4 py-2 text-sm"
-              onClick={() => setEditingId(null)}
+              onClick={() => {
+                setEditingId(null);
+                setAliasDraft("");
+              }}
             >
               Batal
             </button>
           </div>
         </form>
       ) : null}
-
-      {canManageStok ? (
-        <section className="space-y-3 rounded-2xl border bg-white p-5 shadow-sm">
-          <div>
-            <h2 className="font-semibold text-black">Tambah bahan</h2>
-            <p className="mt-0.5 text-sm text-slate-600">
-              Katalog saja (nama + ukuran harus cocok dengan item PO). Qty &
-              harga masuk lewat PO diterima.
-            </p>
-          </div>
-          <form
-            className="space-y-3"
-            onSubmit={(e) => {
-              e.preventDefault();
-              runProtected(() => void simpanMasterMulti(e));
-            }}
-          >
-            <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-3">
-              <p className="text-xs font-medium text-black">Tempel per kolom</p>
-              <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-                <ColPasteBox
-                  label="Nama *"
-                  value={colNama}
-                  placeholder={"Besi hollow\nPlat\nBaut M10"}
-                  onChange={setColNama}
-                />
-                <ColPasteBox
-                  label="Ukuran"
-                  value={colUkuran}
-                  placeholder={"40x40x2\n2mm\n"}
-                  onChange={setColUkuran}
-                />
-                <ColPasteBox
-                  label="Satuan"
-                  value={colSatuan}
-                  placeholder={"batang\nlembar\npcs"}
-                  onChange={setColSatuan}
-                />
-                <ColPasteBox
-                  label="Stok min"
-                  value={colStokMin}
-                  placeholder={"10\n5\n20"}
-                  onChange={setColStokMin}
-                />
-              </div>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="submit"
-                disabled={busy}
-                className="rounded-xl border border-slate-900 bg-slate-200 px-4 py-2 text-sm text-black disabled:opacity-50"
-              >
-                {busy ? "Menyimpan…" : "Simpan semua bahan"}
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                className="rounded-xl border px-4 py-2 text-sm disabled:opacity-50"
-                onClick={() => {
-                  setColNama("");
-                  setColUkuran("");
-                  setColSatuan("");
-                  setColStokMin("");
-                }}
-              >
-                Reset
-              </button>
-            </div>
-          </form>
-        </section>
-      ) : (
-        <section className="rounded-2xl border bg-white p-5 text-sm text-slate-600 shadow-sm">
-          Hanya Pimpinan/Asisten yang boleh menambah master bahan.
-        </section>
-      )}
 
       <section className="space-y-3 rounded-2xl border bg-white p-5 shadow-sm">
         <div>
@@ -720,35 +904,6 @@ export function StokBahanPanel({ initialBahan, initialMutasi }: Props) {
           </table>
         </div>
       </section>
-    </div>
-  );
-}
-
-function RingkasCard({
-  label,
-  value,
-  warn,
-  danger,
-}: {
-  label: string;
-  value: string;
-  warn?: boolean;
-  danger?: boolean;
-}) {
-  return (
-    <div className="rounded-2xl border bg-white px-4 py-3 shadow-sm">
-      <p className="text-xs font-medium text-slate-600">{label}</p>
-      <p
-        className={`mt-1 text-lg font-semibold tabular-nums ${
-          danger
-            ? "text-rose-700"
-            : warn
-              ? "text-amber-700"
-              : "text-black"
-        }`}
-      >
-        {value}
-      </p>
     </div>
   );
 }

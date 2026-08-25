@@ -94,6 +94,78 @@ export function hitungHargaBeliTerakhir(
   return Number(masuk[masuk.length - 1]!.harga_satuan) || 0;
 }
 
+type MutasiFifo = Pick<
+  StokMutasi,
+  "jenis" | "qty" | "harga_satuan" | "tanggal" | "created_at"
+>;
+
+/** Susun layer FIFO sisa setelah semua mutasi (keluar memotong batch tertua). */
+export function bangunLayerFifo(mutasi: MutasiFifo[]): { qty: number; harga: number }[] {
+  type Layer = { qty: number; harga: number };
+  const layers: Layer[] = [];
+
+  for (const m of sortMutasiChrono(mutasi)) {
+    const q = Number(m.qty) || 0;
+    if (q <= 0) continue;
+    if (m.jenis === "masuk") {
+      layers.push({ qty: q, harga: Number(m.harga_satuan) || 0 });
+    } else {
+      let need = q;
+      while (need > 1e-9 && layers.length > 0) {
+        const layer = layers[0]!;
+        const take = Math.min(layer.qty, need);
+        layer.qty = Math.round((layer.qty - take) * 1000) / 1000;
+        need = Math.round((need - take) * 1000) / 1000;
+        if (layer.qty <= 1e-9) layers.shift();
+      }
+    }
+  }
+  return layers;
+}
+
+/**
+ * Biaya FIFO untuk qty yang akan dikeluarkan dari stok saat ini.
+ * hargaSatuan = total / qty (rata tertimbang layer yang dipotong).
+ */
+export function hitungBiayaFifoKeluar(
+  mutasi: MutasiFifo[],
+  qtyKeluar: number,
+):
+  | { ok: true; qty: number; total: number; hargaSatuan: number; tersedia: number }
+  | { ok: false; error: string; tersedia: number } {
+  const qty = Math.round((Number(qtyKeluar) || 0) * 1000) / 1000;
+  const layers = bangunLayerFifo(mutasi);
+  const tersedia =
+    Math.round(layers.reduce((a, l) => a + l.qty, 0) * 1000) / 1000;
+
+  if (qty <= 0) {
+    return { ok: false, error: "Qty harus > 0 untuk ambil dari gudang.", tersedia };
+  }
+  if (qty > tersedia + 1e-9) {
+    return {
+      ok: false,
+      error: `Stok tidak cukup. Tersedia ${formatQty(tersedia)}, diminta ${formatQty(qty)}.`,
+      tersedia,
+    };
+  }
+
+  let need = qty;
+  let total = 0;
+  const work = layers.map((l) => ({ ...l }));
+  while (need > 1e-9 && work.length > 0) {
+    const layer = work[0]!;
+    const take = Math.min(layer.qty, need);
+    total += take * layer.harga;
+    layer.qty = Math.round((layer.qty - take) * 1000) / 1000;
+    need = Math.round((need - take) * 1000) / 1000;
+    if (layer.qty <= 1e-9) work.shift();
+  }
+
+  total = Math.round(total);
+  const hargaSatuan = qty > 0 ? Math.round(total / qty) : 0;
+  return { ok: true, qty, total, hargaSatuan, tersedia };
+}
+
 export function bangunKartuStok(
   bahanList: BahanMaster[],
   mutasi: MutasiNilai[],
@@ -139,9 +211,6 @@ export function bangunKartuStok(
 
 export function ringkasStok(kartu: StokKartu[]) {
   return {
-    jenis: kartu.length,
-    menipis: kartu.filter((k) => k.status === "menipis").length,
-    habis: kartu.filter((k) => k.status === "habis").length,
     nilaiTotal: kartu.reduce((acc, k) => acc + k.nilaiEstimasi, 0),
   };
 }

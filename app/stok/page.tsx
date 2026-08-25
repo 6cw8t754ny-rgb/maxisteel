@@ -28,7 +28,7 @@ export default async function StokPage() {
   return (
     <AppShell
       title="Stock Inventory"
-      description="Nilai stok FIFO dari harga beli aktual tiap PO. Isi harga satuan tiap baris PO."
+      description="Nilai stok FIFO dari harga beli aktual. PO Bahan & stok awal di halaman ini."
     >
       {missing ? (
         <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-black">

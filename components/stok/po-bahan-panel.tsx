@@ -18,7 +18,6 @@ import { syncPoStokMasuk } from "@/lib/stok-sync";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 type Props = {
-  penawaranId: string;
   initialList?: PoBahanWithItems[];
 };
 
@@ -33,7 +32,7 @@ function downloadPdfBytes(bytes: Uint8Array, filename: string) {
   void downloadPdfForPrint(bytes, filename);
 }
 
-export function PoBahanPanel({ penawaranId, initialList = [] }: Props) {
+export function PoBahanPanel({ initialList = [] }: Props) {
   const supabase = useMemo(() => createSupabaseBrowserClient(), []);
   const { runProtected, user } = useEditAuth();
   const [list, setList] = useState<PoBahanWithItems[]>(initialList);
@@ -54,8 +53,9 @@ export function PoBahanPanel({ penawaranId, initialList = [] }: Props) {
     const { data, error: err } = await supabase
       .from("po_bahan")
       .select("*")
-      .eq("penawaran_id", penawaranId)
-      .order("tanggal", { ascending: false });
+      .order("tanggal", { ascending: false })
+      .order("created_at", { ascending: false })
+      .limit(80);
 
     if (err) {
       setError(err.message);
@@ -76,7 +76,7 @@ export function PoBahanPanel({ penawaranId, initialList = [] }: Props) {
 
     setList(withItems);
     setError(null);
-  }, [supabase, penawaranId]);
+  }, [supabase]);
 
   const refreshNomor = useCallback(async () => {
     const tanggal = todayLocalISO();
@@ -91,17 +91,23 @@ export function PoBahanPanel({ penawaranId, initialList = [] }: Props) {
   }, [supabase]);
 
   useEffect(() => {
-    load();
+    void load();
     void refreshNomor();
     const ch = supabase
-      .channel(`po-bahan-${penawaranId}`)
-      .on("postgres_changes", { event: "*", schema: "public", table: "po_bahan" }, load)
-      .on("postgres_changes", { event: "*", schema: "public", table: "po_bahan_item" }, load)
+      .channel("po-bahan-stok")
+      .on("postgres_changes", { event: "*", schema: "public", table: "po_bahan" }, () =>
+        void load(),
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "po_bahan_item" },
+        () => void load(),
+      )
       .subscribe();
     return () => {
-      supabase.removeChannel(ch);
+      void supabase.removeChannel(ch);
     };
-  }, [supabase, penawaranId, load, refreshNomor]);
+  }, [supabase, load, refreshNomor]);
 
   useEffect(() => {
     return () => {
@@ -122,12 +128,14 @@ export function PoBahanPanel({ penawaranId, initialList = [] }: Props) {
       return;
     }
     const { error: err } = await supabase.from("po_bahan").insert({
-      penawaran_id: penawaranId,
       nomor,
       tanggal,
       supplier: form.supplier.trim(),
       keterangan: form.keterangan.trim(),
       status: "draft",
+      ...(user?.id
+        ? { created_by: user.id, updated_by: user.id }
+        : {}),
     });
     if (err) {
       setError(err.message);
@@ -339,8 +347,9 @@ export function PoBahanPanel({ penawaranId, initialList = [] }: Props) {
     <section className="rounded-2xl border bg-white p-6 shadow-sm">
       <h3 className="font-semibold text-black">PO Bahan</h3>
       <p className="mt-1 text-sm text-black">
-        Format mirip surat jalan · cetak Epson LX310 · NCR 9.5″×11″ (lebar pin). Tanggal otomatis
-        hari dibuat.
+        Pembelian masuk stock inventory (bukan per proyek). Status{" "}
+        <span className="font-medium">diterima</span> → stok masuk FIFO. Cetak
+        Epson LX310 · NCR 9.5″×11″.
       </p>
 
       {error ? (
