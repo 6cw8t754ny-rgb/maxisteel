@@ -4,6 +4,7 @@ import Link from "next/link";
 
 import { OwnerSecret } from "@/components/edit-auth/owner-secret";
 import type { OmsetBulananRow, PiutangKontraktorRow } from "@/lib/finance";
+import { talanganProyek } from "@/lib/finance";
 import { formatCurrency, formatDate } from "@/lib/format";
 
 export type DashboardModalRow = {
@@ -66,6 +67,10 @@ export function OwnerDashboardFinance({
   rekapPenawaran,
 }: Props) {
   const omsetBulanIni = omsetBulanan.find((b) => b.bulanKey === bulanIniKey);
+  const talanganRows = rekapPenawaran
+    .map((r) => ({ ...r, talangan: talanganProyek(r.modalAktual, r.terbayar) }))
+    .filter((r) => r.talangan > 0)
+    .sort((a, b) => b.talangan - a.talangan);
 
   return (
     <OwnerSecret
@@ -78,7 +83,8 @@ export function OwnerDashboardFinance({
             <h2 className="text-lg font-semibold text-black">Ringkasan Kas</h2>
             <p className="mt-1 text-sm text-slate-600">
               Uang masuk = pembayaran klien · Uang keluar = modal aktual ·
-              Pribadi terpakai = max(0, keluar − masuk) · Piutang = sisa tagihan
+              Pribadi terpakai = jumlah talangan per proyek (modal keluar yang
+              belum tertutup uang masuk proyek itu) · Piutang = sisa tagihan
               belum lunas
             </p>
           </div>
@@ -122,6 +128,86 @@ export function OwnerDashboardFinance({
             · {omsetBulanIni.jumlahPenawaran} penawaran
           </p>
         ) : null}
+      </section>
+
+      <section className="mb-8 rounded-2xl border bg-white p-6 shadow-sm">
+        <h2 className="text-lg font-semibold text-black">
+          Uang pribadi untuk talangan proyek
+        </h2>
+        <p className="mt-1 text-sm text-slate-600">
+          Proyek yang modal aktualnya sudah lebih besar dari uang yang masuk
+          (DP, cicilan, pelunasan). Selisihnya adalah uang Anda yang terpakai
+          menalangi proyek itu sampai klien membayar. Kolom piutang = sisa
+          tagihan ke klien.
+        </p>
+        <div className="mt-6 overflow-x-auto">
+          {talanganRows.length === 0 ? (
+            <p className="text-sm text-slate-600">
+              Tidak ada proyek yang sedang ditalangi.
+            </p>
+          ) : (
+            <table className="w-full min-w-[820px] border-collapse text-left text-sm">
+              <thead>
+                <tr className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">
+                  <th className="px-3 py-2 font-medium">Penawaran</th>
+                  <th className="px-3 py-2 font-medium">Kontraktor / alamat</th>
+                  <th className="px-3 py-2 font-medium text-right">Nilai kontrak</th>
+                  <th className="px-3 py-2 font-medium text-right">Uang masuk</th>
+                  <th className="px-3 py-2 font-medium text-right">Modal keluar</th>
+                  <th className="px-3 py-2 font-medium text-right">Piutang</th>
+                  <th className="px-3 py-2 font-medium text-right">Talangan</th>
+                </tr>
+              </thead>
+              <tbody>
+                {talanganRows.map((r) => (
+                  <tr key={r.penawaranId} className="border-b border-slate-100">
+                    <td className="px-3 py-3 font-medium text-black">
+                      <Link
+                        href={`/proyek/${r.lokasiId}/penawaran/${r.penawaranId}`}
+                        className="hover:underline"
+                      >
+                        {r.nomor}
+                      </Link>
+                      <div className="text-xs font-normal text-slate-600">{r.nama}</div>
+                    </td>
+                    <td className="px-3 py-3 text-black">
+                      {r.kontraktorNama}
+                      <div className="text-xs text-slate-600">{r.alamat}</div>
+                    </td>
+                    <td className="px-3 py-3 text-right tabular-nums text-black">
+                      {formatCurrency(r.nilaiTotal)}
+                    </td>
+                    <td className="px-3 py-3 text-right tabular-nums text-black">
+                      {formatCurrency(r.terbayar)}
+                    </td>
+                    <td className="px-3 py-3 text-right tabular-nums text-black">
+                      {formatCurrency(r.modalAktual)}
+                    </td>
+                    <td className="px-3 py-3 text-right tabular-nums text-amber-700">
+                      {formatCurrency(r.sisa)}
+                    </td>
+                    <td className="px-3 py-3 text-right font-medium tabular-nums text-rose-700">
+                      {formatCurrency(r.talangan)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr className="border-t border-slate-200">
+                  <td className="px-3 py-3 font-semibold text-black" colSpan={5}>
+                    Total uang pribadi terpakai ({talanganRows.length} proyek)
+                  </td>
+                  <td className="px-3 py-3 text-right tabular-nums text-amber-700">
+                    {formatCurrency(talanganRows.reduce((a, r) => a + r.sisa, 0))}
+                  </td>
+                  <td className="px-3 py-3 text-right font-semibold tabular-nums text-rose-700">
+                    {formatCurrency(pribadiTerpakai)}
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
+          )}
+        </div>
       </section>
 
       <section className="mb-8 rounded-2xl border bg-white p-6 shadow-sm">

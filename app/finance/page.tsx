@@ -14,7 +14,7 @@ import {
   isLewatJatuhTempo,
   jatuhTempoDariInvoice,
   pilihInvoicePelunasan,
-  uangPribadiTerpakai,
+  totalTalangan,
 } from "@/lib/finance";
 import { formatCurrency, formatDate, todayLocalISO } from "@/lib/format";
 import { groupByPekerjaanId, hitungModalItem } from "@/lib/modal";
@@ -211,7 +211,7 @@ export default async function FinancePage() {
 
   const uangMasuk = rows.reduce((acc, r) => acc + r.terbayar, 0);
   const uangKeluar = rows.reduce((acc, r) => acc + r.modalAktual, 0);
-  const pribadiTerpakai = uangPribadiTerpakai(uangKeluar, uangMasuk);
+  const pribadiTerpakai = totalTalangan(rows);
   const totalPiutang = rows.reduce((acc, r) => acc + r.sisa, 0);
   const totalNilai = rows.reduce((acc, r) => acc + r.nilaiTotal, 0);
 
@@ -247,7 +247,7 @@ export default async function FinancePage() {
           <StatCard label="Uang masuk" value={formatCurrency(uangMasuk)} />
           <StatCard label="Uang keluar" value={formatCurrency(uangKeluar)} />
           <StatCard
-            label="Uang pribadi terpakai"
+            label="Uang pribadi terpakai (talangan per proyek)"
             value={formatCurrency(pribadiTerpakai)}
             valueClassName={
               pribadiTerpakai > 0 ? "text-rose-700" : "text-green-700"

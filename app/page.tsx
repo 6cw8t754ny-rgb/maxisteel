@@ -17,7 +17,7 @@ import {
   pilihInvoicePelunasan,
   rekapOmsetPerBulan,
   rekapPiutangPerKontraktor,
-  uangPribadiTerpakai,
+  totalTalangan,
 } from "@/lib/finance";
 import { todayLocalISO } from "@/lib/format";
 import { groupByPekerjaanId, hitungModalItem } from "@/lib/modal";
@@ -271,7 +271,8 @@ export default async function DashboardPage() {
   const totalAktual = modalRows.reduce((acc, row) => acc + row.modalAktual, 0);
   const totalSelisih = totalAktual - totalEstimasi;
   const uangKeluar = totalAktual;
-  const pribadiTerpakai = uangPribadiTerpakai(uangKeluar, uangMasuk);
+  // Per proyek: modal keluar yang belum tertutup uang masuk proyek itu sendiri.
+  const pribadiTerpakai = totalTalangan(rekapPenawaran);
 
   return (
     <AppShell

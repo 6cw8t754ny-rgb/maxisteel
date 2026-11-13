@@ -131,9 +131,25 @@ export function jatuhTempoDariInvoice(tanggalInvoice: string): string {
   return addDaysISO(tanggalInvoice, HARI_JATUH_TEMPO_SETELAH_INVOICE);
 }
 
-/** Uang pribadi terpakai = max(0, keluar − masuk). */
+/** Uang pribadi terpakai (total gabungan) = max(0, keluar − masuk). Hanya ringkasan kasar. */
 export function uangPribadiTerpakai(uangKeluar: number, uangMasuk: number): number {
   return Math.max(0, Number(uangKeluar || 0) - Number(uangMasuk || 0));
+}
+
+/**
+ * Talangan satu proyek = modal yang sudah keluar yang BELUM tertutup uang masuk
+ * proyek itu sendiri = max(0, modal aktual − terbayar).
+ * Surplus proyek lain tidak boleh menutupi proyek yang menalangi.
+ */
+export function talanganProyek(modalAktual: number, terbayar: number): number {
+  return Math.max(0, Number(modalAktual || 0) - Number(terbayar || 0));
+}
+
+/** Σ talangan per proyek = uang pribadi yang terpakai menalangi proyek. */
+export function totalTalangan(
+  rows: { modalAktual: number; terbayar: number }[],
+): number {
+  return rows.reduce((acc, r) => acc + talanganProyek(r.modalAktual, r.terbayar), 0);
 }
 
 export function compareISODate(a: string, b: string): number {
