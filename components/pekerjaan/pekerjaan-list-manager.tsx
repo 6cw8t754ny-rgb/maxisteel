@@ -76,6 +76,7 @@ import {
   type TipePerakitan,
 } from "@/lib/workflow";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 
 type Props = {
   lokasiId: string;
@@ -246,8 +247,12 @@ export function PekerjaanListManager({
         setOngkosByPekerjaan({});
       } else {
         const [bahanRes, ongkosRes] = await Promise.all([
-          supabase.from("biaya_bahan_pekerjaan").select("*").in("pekerjaan_id", ids),
-          supabase.from("ongkos_tukang_pekerjaan").select("*").in("pekerjaan_id", ids),
+          fetchAllRows((a, b) =>
+            supabase.from("biaya_bahan_pekerjaan").select("*").in("pekerjaan_id", ids).order("id").range(a, b),
+          ),
+          fetchAllRows((a, b) =>
+            supabase.from("ongkos_tukang_pekerjaan").select("*").in("pekerjaan_id", ids).order("id").range(a, b),
+          ),
         ]);
         // Tabel belum ada di DB: jangan blokir list pekerjaan
         if (bahanRes.error && !isMissingRelationError(bahanRes.error.message)) {

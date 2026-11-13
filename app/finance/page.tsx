@@ -20,6 +20,7 @@ import { formatCurrency, formatDate, todayLocalISO } from "@/lib/format";
 import { groupByPekerjaanId, hitungModalItem } from "@/lib/modal";
 import { ringkasanKeuanganPenawaran } from "@/lib/penawaran";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 
 export const dynamic = "force-dynamic";
 
@@ -112,14 +113,22 @@ export default async function FinancePage() {
 
     if (pekerjaanIds.length > 0) {
       const [bahanRes, ongkosRes] = await Promise.all([
-        supabase
-          .from("biaya_bahan_pekerjaan")
-          .select("pekerjaan_id, qty, harga_rencana, harga_beli, status")
-          .in("pekerjaan_id", pekerjaanIds),
-        supabase
-          .from("ongkos_tukang_pekerjaan")
-          .select("pekerjaan_id, jumlah, status")
-          .in("pekerjaan_id", pekerjaanIds),
+        fetchAllRows((a, b) =>
+          supabase
+            .from("biaya_bahan_pekerjaan")
+            .select("pekerjaan_id, qty, harga_rencana, harga_beli, status")
+            .in("pekerjaan_id", pekerjaanIds)
+            .order("id")
+            .range(a, b),
+        ),
+        fetchAllRows((a, b) =>
+          supabase
+            .from("ongkos_tukang_pekerjaan")
+            .select("pekerjaan_id, jumlah, status")
+            .in("pekerjaan_id", pekerjaanIds)
+            .order("id")
+            .range(a, b),
+        ),
       ]);
 
       const bahanOk =
