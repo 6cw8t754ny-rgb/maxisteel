@@ -87,6 +87,64 @@ export function rekapOmsetPerBulan(
     }));
 }
 
+export type OmsetTahunanRow = {
+  tahun: string;
+  jumlahPenawaran: number;
+  /** Σ nilai_total penawaran bertanggal tahun itu. */
+  omset: number;
+  /** Σ pembayaran yang sudah masuk dari penawaran tahun itu. */
+  terbayar: number;
+  modalAktual: number;
+  /** Omset − modal aktual. */
+  keuntungan: number;
+};
+
+/** Omset per tahun kalender (berdasarkan tanggal penawaran), terbaru di atas. */
+export function rekapOmsetPerTahun(
+  rows: {
+    tanggal: string;
+    nilaiTotal: number;
+    terbayar: number;
+    modalAktual: number;
+  }[],
+): OmsetTahunanRow[] {
+  const map = new Map<
+    string,
+    { jumlahPenawaran: number; omset: number; terbayar: number; modalAktual: number }
+  >();
+  for (const row of rows) {
+    const m = /^(\d{4})-/.exec((row.tanggal || "").trim());
+    if (!m) continue;
+    const prev = map.get(m[1]) ?? {
+      jumlahPenawaran: 0,
+      omset: 0,
+      terbayar: 0,
+      modalAktual: 0,
+    };
+    map.set(m[1], {
+      jumlahPenawaran: prev.jumlahPenawaran + 1,
+      omset: prev.omset + Number(row.nilaiTotal || 0),
+      terbayar: prev.terbayar + Number(row.terbayar || 0),
+      modalAktual: prev.modalAktual + Number(row.modalAktual || 0),
+    });
+  }
+  return Array.from(map.entries())
+    .sort((a, b) => b[0].localeCompare(a[0]))
+    .map(([tahun, v]) => ({
+      tahun,
+      jumlahPenawaran: v.jumlahPenawaran,
+      omset: v.omset,
+      terbayar: v.terbayar,
+      modalAktual: v.modalAktual,
+      keuntungan: v.omset - v.modalAktual,
+    }));
+}
+
+/** Rugi proyek = modal aktual melebihi nilai kontrak. */
+export function rugiProyek(nilaiTotal: number, modalAktual: number): number {
+  return Math.max(0, Number(modalAktual || 0) - Number(nilaiTotal || 0));
+}
+
 export function addDaysISO(isoDate: string, days: number): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(isoDate.trim());
   if (!m) return isoDate;

@@ -16,6 +16,7 @@ import {
   jatuhTempoDariInvoice,
   pilihInvoicePelunasan,
   rekapOmsetPerBulan,
+  rekapOmsetPerTahun,
   rekapPiutangPerKontraktor,
   totalTalangan,
 } from "@/lib/finance";
@@ -206,6 +207,7 @@ export default async function DashboardPage() {
         terbayar: ringkas.totalTerbayar,
         sisa: ringkas.sisaTagihan,
         modalAktual: modal.modalAktual,
+        modalRab: modal.modalRAB,
         margin: ringkas.nilaiTotal - modal.modalAktual,
         invoicePelunasanKeluar,
         jatuhTempo,
@@ -220,6 +222,15 @@ export default async function DashboardPage() {
     rekapPenawaran.map((r) => ({
       tanggal: r.tanggal,
       nilaiTotal: r.nilaiTotal,
+      modalAktual: r.modalAktual,
+    })),
+  );
+
+  const omsetTahunan = rekapOmsetPerTahun(
+    rekapPenawaran.map((r) => ({
+      tanggal: r.tanggal,
+      nilaiTotal: r.nilaiTotal,
+      terbayar: r.terbayar,
       modalAktual: r.modalAktual,
     })),
   );
@@ -296,6 +307,8 @@ export default async function DashboardPage() {
         totalSelisih={totalSelisih}
         modalRows={modalRows}
         omsetBulanan={omsetBulanan}
+        omsetTahunan={omsetTahunan}
+        tahunIniKey={today.slice(0, 4)}
         bulanIniKey={today.slice(0, 7)}
         rekapPenawaran={rekapPenawaran}
       />

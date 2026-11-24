@@ -1,9 +1,14 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 
 import { OwnerSecret } from "@/components/edit-auth/owner-secret";
-import type { OmsetBulananRow, PiutangKontraktorRow } from "@/lib/finance";
+import type {
+  OmsetBulananRow,
+  OmsetTahunanRow,
+  PiutangKontraktorRow,
+} from "@/lib/finance";
 import { talanganProyek } from "@/lib/finance";
 import { formatCurrency, formatDate } from "@/lib/format";
 
@@ -29,6 +34,8 @@ export type DashboardRekapPenawaran = {
   terbayar: number;
   sisa: number;
   modalAktual: number;
+  /** Modal RAB (rencana) penawaran. */
+  modalRab: number;
   margin: number;
   /** Invoice penawaran sudah terbit (dipakai untuk tampil margin & jatuh tempo). */
   invoicePelunasanKeluar: boolean;
@@ -48,6 +55,8 @@ type Props = {
   totalSelisih: number;
   modalRows: DashboardModalRow[];
   omsetBulanan: OmsetBulananRow[];
+  omsetTahunan: OmsetTahunanRow[];
+  tahunIniKey: string;
   bulanIniKey: string;
   rekapPenawaran: DashboardRekapPenawaran[];
 };
@@ -63,6 +72,8 @@ export function OwnerDashboardFinance({
   totalSelisih,
   modalRows,
   omsetBulanan,
+  omsetTahunan,
+  tahunIniKey,
   bulanIniKey,
   rekapPenawaran,
 }: Props) {
@@ -71,6 +82,18 @@ export function OwnerDashboardFinance({
     .map((r) => ({ ...r, talangan: talanganProyek(r.modalAktual, r.terbayar) }))
     .filter((r) => r.talangan > 0)
     .sort((a, b) => b.talangan - a.talangan);
+  const [hanyaRugi, setHanyaRugi] = useState(false);
+  const labaRugiAll = rekapPenawaran
+    .map((r) => ({
+      ...r,
+      labaRugi: r.nilaiTotal - r.modalAktual,
+      marginPct: r.nilaiTotal > 0 ? ((r.nilaiTotal - r.modalAktual) / r.nilaiTotal) * 100 : null,
+    }))
+    .sort((a, b) => a.labaRugi - b.labaRugi);
+  const labaRugiRows = hanyaRugi ? labaRugiAll.filter((r) => r.labaRugi < 0) : labaRugiAll;
+  const totalLaba = labaRugiAll.reduce((a, r) => a + (r.labaRugi > 0 ? r.labaRugi : 0), 0);
+  const totalRugi = labaRugiAll.reduce((a, r) => a + (r.labaRugi < 0 ? -r.labaRugi : 0), 0);
+  const jumlahRugi = labaRugiAll.filter((r) => r.labaRugi < 0).length;
 
   return (
     <OwnerSecret
@@ -211,6 +234,117 @@ export function OwnerDashboardFinance({
       </section>
 
       <section className="mb-8 rounded-2xl border bg-white p-6 shadow-sm">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold text-black">
+              Laba rugi per proyek
+            </h2>
+            <p className="mt-1 text-sm text-slate-600">
+              Laba/rugi = nilai kontrak − modal aktual (bahan dibeli + ongkos
+              aktual). Untuk proyek yang masih berjalan, modal aktual masih bisa
+              naik. Nilai kontrak 0 biasanya berarti penawaran belum diisi.
+            </p>
+          </div>
+          <label className="flex items-center gap-2 text-sm text-black">
+            <input
+              type="checkbox"
+              checked={hanyaRugi}
+              onChange={(e) => setHanyaRugi(e.target.checked)}
+            />
+            Hanya yang rugi
+          </label>
+        </div>
+
+        <div className="mt-6 grid gap-4 sm:grid-cols-3">
+          <StatCard
+            label="Total laba (proyek untung)"
+            value={formatCurrency(totalLaba)}
+            valueClassName="text-green-700"
+          />
+          <StatCard
+            label={`Total rugi (${jumlahRugi} proyek)`}
+            value={formatCurrency(totalRugi)}
+            valueClassName={totalRugi > 0 ? "text-rose-700" : "text-green-700"}
+          />
+          <StatCard
+            label="Laba bersih"
+            value={formatCurrency(totalLaba - totalRugi)}
+            valueClassName={totalLaba - totalRugi < 0 ? "text-rose-700" : "text-green-700"}
+          />
+        </div>
+
+        <div className="mt-6 overflow-x-auto">
+          {labaRugiRows.length === 0 ? (
+            <p className="text-sm text-slate-600">
+              {hanyaRugi ? "Tidak ada proyek yang rugi." : "Belum ada penawaran."}
+            </p>
+          ) : (
+            <table className="w-full min-w-[860px] border-collapse text-left text-sm">
+              <thead>
+                <tr className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">
+                  <th className="px-3 py-2 font-medium">Penawaran</th>
+                  <th className="px-3 py-2 font-medium">Kontraktor / alamat</th>
+                  <th className="px-3 py-2 font-medium text-right">Nilai kontrak</th>
+                  <th className="px-3 py-2 font-medium text-right">Modal RAB</th>
+                  <th className="px-3 py-2 font-medium text-right">Modal aktual</th>
+                  <th className="px-3 py-2 font-medium text-right">Laba / rugi</th>
+                  <th className="px-3 py-2 font-medium text-right">Margin</th>
+                </tr>
+              </thead>
+              <tbody>
+                {labaRugiRows.map((r) => (
+                  <tr key={r.penawaranId} className="border-b border-slate-100">
+                    <td className="px-3 py-3 font-medium text-black">
+                      <Link
+                        href={`/proyek/${r.lokasiId}/penawaran/${r.penawaranId}`}
+                        className="hover:underline"
+                      >
+                        {r.nomor}
+                      </Link>
+                      <div className="text-xs font-normal text-slate-600">{r.nama}</div>
+                      {r.nilaiTotal === 0 ? (
+                        <div className="text-xs font-normal text-amber-700">
+                          Nilai kontrak 0 — cek penawaran
+                        </div>
+                      ) : null}
+                    </td>
+                    <td className="px-3 py-3 text-black">
+                      {r.kontraktorNama}
+                      <div className="text-xs text-slate-600">{r.alamat}</div>
+                    </td>
+                    <td className="px-3 py-3 text-right tabular-nums text-black">
+                      {formatCurrency(r.nilaiTotal)}
+                    </td>
+                    <td className="px-3 py-3 text-right tabular-nums text-black">
+                      {formatCurrency(r.modalRab)}
+                    </td>
+                    <td className="px-3 py-3 text-right tabular-nums text-black">
+                      {formatCurrency(r.modalAktual)}
+                    </td>
+                    <td
+                      className={`px-3 py-3 text-right font-medium tabular-nums ${
+                        r.labaRugi < 0 ? "text-rose-700" : "text-green-700"
+                      }`}
+                    >
+                      {r.labaRugi < 0 ? "−" : ""}
+                      {formatCurrency(Math.abs(r.labaRugi))}
+                    </td>
+                    <td
+                      className={`px-3 py-3 text-right tabular-nums ${
+                        r.labaRugi < 0 ? "text-rose-700" : "text-black"
+                      }`}
+                    >
+                      {r.marginPct === null ? "—" : `${r.marginPct.toFixed(1)}%`}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </section>
+
+      <section className="mb-8 rounded-2xl border bg-white p-6 shadow-sm">
         <h2 className="text-lg font-semibold text-black">
           Piutang per kontraktor
         </h2>
@@ -275,6 +409,66 @@ export function OwnerDashboardFinance({
                   </td>
                 </tr>
               </tfoot>
+            </table>
+          )}
+        </div>
+      </section>
+
+      <section className="mb-8 rounded-2xl border bg-white p-6 shadow-sm">
+        <h2 className="text-lg font-semibold text-black">
+          Omset per tahun
+        </h2>
+        <p className="mt-1 text-sm text-slate-600">
+          Penawaran dikelompokkan menurut tahun tanggal penawaran. Omset = total
+          nilai kontrak; terbayar = uang yang sudah masuk dari penawaran tahun
+          itu; keuntungan = omset − modal aktual.
+        </p>
+        <div className="mt-6 overflow-x-auto">
+          {omsetTahunan.length === 0 ? (
+            <p className="text-sm text-slate-600">Belum ada penawaran.</p>
+          ) : (
+            <table className="w-full min-w-[640px] border-collapse text-left text-sm">
+              <thead>
+                <tr className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">
+                  <th className="px-3 py-2 font-medium">Tahun</th>
+                  <th className="px-3 py-2 font-medium text-right">Penawaran</th>
+                  <th className="px-3 py-2 font-medium text-right">Omset</th>
+                  <th className="px-3 py-2 font-medium text-right">Terbayar</th>
+                  <th className="px-3 py-2 font-medium text-right">Modal aktual</th>
+                  <th className="px-3 py-2 font-medium text-right">Keuntungan</th>
+                </tr>
+              </thead>
+              <tbody>
+                {omsetTahunan.map((t) => (
+                  <tr
+                    key={t.tahun}
+                    className={`border-b border-slate-100 ${
+                      t.tahun === tahunIniKey ? "bg-slate-50" : ""
+                    }`}
+                  >
+                    <td className="px-3 py-3 font-medium text-black">{t.tahun}</td>
+                    <td className="px-3 py-3 text-right tabular-nums text-black">
+                      {t.jumlahPenawaran}
+                    </td>
+                    <td className="px-3 py-3 text-right font-medium tabular-nums text-black">
+                      {formatCurrency(t.omset)}
+                    </td>
+                    <td className="px-3 py-3 text-right tabular-nums text-black">
+                      {formatCurrency(t.terbayar)}
+                    </td>
+                    <td className="px-3 py-3 text-right tabular-nums text-black">
+                      {formatCurrency(t.modalAktual)}
+                    </td>
+                    <td
+                      className={`px-3 py-3 text-right tabular-nums font-medium ${
+                        t.keuntungan < 0 ? "text-rose-700" : "text-green-700"
+                      }`}
+                    >
+                      {formatCurrency(t.keuntungan)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
             </table>
           )}
         </div>
