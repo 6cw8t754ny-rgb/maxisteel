@@ -248,10 +248,10 @@ export function PekerjaanListManager({
       } else {
         const [bahanRes, ongkosRes] = await Promise.all([
           fetchAllRows((a, b) =>
-            supabase.from("biaya_bahan_pekerjaan").select("*").in("pekerjaan_id", ids).order("id").range(a, b),
+            supabase.from("biaya_bahan_pekerjaan").select("*").in("pekerjaan_id", ids).order("urutan").range(a, b),
           ),
           fetchAllRows((a, b) =>
-            supabase.from("ongkos_tukang_pekerjaan").select("*").in("pekerjaan_id", ids).order("id").range(a, b),
+            supabase.from("ongkos_tukang_pekerjaan").select("*").in("pekerjaan_id", ids).order("urutan").range(a, b),
           ),
         ]);
         // Tabel belum ada di DB: jangan blokir list pekerjaan

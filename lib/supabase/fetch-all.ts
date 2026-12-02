@@ -1,7 +1,7 @@
 /**
  * Supabase/PostgREST membatasi satu respons maksimal 1000 baris.
  * Untuk tabel besar (biaya_bahan_pekerjaan, ongkos_tukang_pekerjaan) ambil
- * semua baris per halaman. Query HARUS punya .order() yang stabil.
+ * semua baris per halaman. Query HARUS punya .order() yang stabil (untuk bahan/ongkos: urutan input).
  */
 const PAGE_SIZE = 1000;
 

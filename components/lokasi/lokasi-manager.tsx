@@ -188,7 +188,7 @@ export function LokasiManager({
                     .from("biaya_bahan_pekerjaan")
                     .select("pekerjaan_id, qty, harga_rencana, harga_beli, status")
                     .in("pekerjaan_id", pekerjaanIds)
-                    .order("id")
+                    .order("urutan")
                     .range(a, b),
                 ),
                 fetchAllRows((a, b) =>
@@ -196,7 +196,7 @@ export function LokasiManager({
                     .from("ongkos_tukang_pekerjaan")
                     .select("pekerjaan_id, jumlah, status")
                     .in("pekerjaan_id", pekerjaanIds)
-                    .order("id")
+                    .order("urutan")
                     .range(a, b),
                 ),
               ]);
